@@ -165,3 +165,4 @@ drop function if exists private.validate_form_definition(jsonb, text[], jsonb);
 alter function private.validate_form_definition_base(jsonb, text[], jsonb) rename to validate_form_definition;
 drop function if exists private.inspection_chain(jsonb);
 drop table if exists private.inspection_reassign_ok;
+drop table if exists private.inspection_review_ok;

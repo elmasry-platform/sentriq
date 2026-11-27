@@ -43,7 +43,7 @@ create table if not exists hse.inspection_history (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null references core.tenants(id) on delete restrict,
   inspection_id uuid not null,
-  event text not null check (event in ('submitted', 'stage_approved', 'approved', 'returned', 'resubmitted')),
+  event text not null check (event in ('submitted', 'stage_approved', 'approved', 'returned', 'resubmitted', 'reassigned')),
   revision integer not null,
   actor_user_id uuid,
   previous_stage text,
@@ -55,6 +55,8 @@ create table if not exists hse.inspection_history (
   resumed boolean not null default false,
   forced_review boolean not null default false,
   answers_snapshot jsonb,
+  from_membership_id uuid,
+  to_membership_id uuid,
   created_at timestamptz not null default now(),
   foreign key (tenant_id, inspection_id) references hse.inspections(tenant_id, id) on delete restrict
 );
@@ -112,6 +114,8 @@ end $f$;
 revoke all on function private.inspection_plan(hse.inspections, jsonb) from public, anon, authenticated;
 
 -- inspector reassign: the guard accepts an inspector change only when api.inspection_reassign registered it in this transaction
+create table if not exists private.inspection_review_ok (inspection_id uuid not null, txid bigint not null);
+revoke all on private.inspection_review_ok from public, anon, authenticated;
 create table if not exists private.inspection_reassign_ok (inspection_id uuid not null, txid bigint not null, new_membership uuid not null);
 revoke all on private.inspection_reassign_ok from public, anon, authenticated;
 
@@ -147,8 +151,7 @@ begin
       raise exception 'inspection fields or transition are restricted' using errcode = '42501';
     end if;
     if old.status in ('draft', 'returned') and new.status = 'submitted' then
-      -- only the assigned inspector submits (a manager does not act for the inspector)
-      if not v_is_inspector then raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+      -- only the assigned inspector submits: refused above for anyone else
       -- the same checks as the RPC, for a direct table update: validation, hidden answers dropped, findings on hidden questions
       select snapshot into v_snap from hse.form_versions where tenant_id = old.tenant_id and id = old.form_version_id;
       v_ev := private.inspection_evaluate(v_snap->'definition', new.answers, true);
@@ -176,6 +179,10 @@ begin
     and (private.can_access_hse(old.tenant_id, 'hse.inspections.review', old.site_id, true, 'review', old.id)
       or private.can_access_hse(old.tenant_id, 'hse.inspections.review.' || old.current_stage, old.site_id, true, 'review', old.id));
   if not v_is_reviewer then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  -- a stage move needs a review decision made in this transaction (api.inspection_review_decide inserts the review row, whose trigger registers it)
+  if not exists (select 1 from private.inspection_review_ok r where r.inspection_id = old.id and r.txid = txid_current()) then
+    raise exception 'review decision required' using errcode = '42501'; end if;
+  delete from private.inspection_review_ok where inspection_id = old.id;
   if (to_jsonb(new) - array['status', 'current_stage', 'revision', 'updated_at']) is distinct from (to_jsonb(old) - array['status', 'current_stage', 'revision', 'updated_at']) then
     raise exception 'reviewers can only change workflow state' using errcode = '42501'; end if;
   select snapshot into v_snap from hse.form_versions where tenant_id = old.tenant_id and id = old.form_version_id;
@@ -203,6 +210,7 @@ begin
   v_pos := array_position(v_chain, new.stage);
   if v_pos is null and new.stage = 'final_reviewer' then v_chain := array['final_reviewer']; v_pos := 1; end if;
   v_next := v_chain[v_pos + 1];
+  insert into private.inspection_review_ok values (new.inspection_id, txid_current());
   update hse.inspections set
     status = case when new.decision = 'returned' then 'returned' when v_next is null then 'approved' else 'in_review' end,
     current_stage = case when new.decision = 'returned' or v_next is null then new.stage else v_next end,
@@ -448,12 +456,21 @@ begin
   if i.id is null or auth.uid() is null or not private.can_manage_tenant(i.tenant_id) then raise exception 'inspection_not_found' using errcode = '22023'; end if;
   if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
   if i.status = 'approved' then raise exception 'approved inspection is immutable' using errcode = '23514'; end if;
+  if i.status not in ('draft', 'returned') then raise exception 'inspection_not_reassignable' using errcode = '23514'; end if;
+  -- a manager who is the current inspector does not reassign their own inspection (another manager does)
+  if i.inspector_membership_id = private.current_membership_id(i.tenant_id) then raise exception 'cannot_reassign_own_inspection' using errcode = '42501'; end if;
   if not exists (select 1 from iam.memberships m where m.id = p_membership_id and m.tenant_id = i.tenant_id and m.status = 'active') then
     raise exception 'inspector_not_in_tenant' using errcode = '22023'; end if;
   if p_membership_id = i.inspector_membership_id then raise exception 'inspector_unchanged' using errcode = '23514'; end if;
+  -- the new inspector needs the create key at the inspection's site
+  if not exists (select 1 from iam.memberships m where m.id = p_membership_id and (m.member_role = 'company_superadmin'
+       or private.has_hse_permission(i.tenant_id, m.id, 'hse.inspections.create', i.site_id, true, null, null))) then
+    raise exception 'inspector_no_site_access' using errcode = '22023'; end if;
   insert into private.inspection_reassign_ok values (i.id, txid_current(), p_membership_id);
   update hse.inspections set inspector_membership_id = p_membership_id, revision = revision + 1 where id = i.id;
   delete from private.inspection_reassign_ok where inspection_id = i.id;
+  insert into hse.inspection_history(tenant_id, inspection_id, event, revision, actor_user_id, from_membership_id, to_membership_id)
+  values (i.tenant_id, i.id, 'reassigned', i.revision + 1, auth.uid(), i.inspector_membership_id, p_membership_id);
   insert into audit.events(tenant_id, actor_user_id, actor_membership_id, scope_kind, action_key, record_type, record_id, summary)
   values (i.tenant_id, auth.uid(), private.current_membership_id(i.tenant_id), 'tenant', 'hse.inspection.reassign', 'hse.inspections', i.id,
     jsonb_build_object('from', i.inspector_membership_id, 'to', p_membership_id, 'revision', i.revision + 1));
