@@ -61,3 +61,4 @@ begin
   return null;
 end $f$;
 revoke all on function private.audit_form_status() from public, anon, authenticated;
+drop function if exists private.form_reason_len(text);

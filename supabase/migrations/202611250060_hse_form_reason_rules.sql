@@ -3,7 +3,17 @@
 -- api.form_set_status p_reason). Return reason and change note also need 5 characters.
 -- The reason is used once: the audit trigger clears the transaction-local reason after writing the event, so a
 -- later direct update in the same transaction cannot reuse it.
+-- A statement that changes several rows to retired or archived: the audit trigger runs after the statement's rows are
+-- checked, so one reason covers the whole statement and is then cleared (tested). Reasons are a record, not a
+-- security boundary: a user can set the setting himself; the permission checks decide who may act.
 -- New migration on top of 059 (059 is not edited). Roll back with supabase/rollbacks/202611250060_hse_form_reason_rules.rollback.sql.
+
+-- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP and other Unicode
+-- spaces are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
+create or replace function private.form_reason_len(p_text text) returns integer language sql immutable set search_path = '' as $f$
+  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]', '', 'g'))
+$f$;
+revoke all on function private.form_reason_len(text) from public, anon, authenticated;
 
 create or replace function private.guard_form_template_write() returns trigger language plpgsql security definer set search_path = '' as $f$
 declare v_uid uuid := private.form_session_user(); v_content boolean; v_errs jsonb; v_ok boolean;
@@ -24,7 +34,7 @@ begin
   if not v_ok then raise exception 'form_status_transition_not_allowed' using errcode = '23514', detail = old.status || ' to ' || new.status; end if;
   if old.status = 'published' and new.status in ('retired','archived') and not private.can_access_hse(new.tenant_id, 'hse.forms.retire', null, true) then
     raise exception 'form_retire_not_permitted' using errcode = '42501'; end if;
-  if old.status <> new.status and new.status in ('retired','archived') and length(btrim(coalesce(current_setting('sentriq.form_reason', true), ''))) < 5 then
+  if old.status <> new.status and new.status in ('retired','archived') and private.form_reason_len(current_setting('sentriq.form_reason', true)) < 5 then
     raise exception 'form_reason_required' using errcode = '23514'; end if;
   v_content := row(new.title, new.category, new.definition, new.languages) is distinct from row(old.title, old.category, old.definition, old.languages);
   if v_content and old.status = 'in_approval' then raise exception 'form_locked_in_approval' using errcode = '23514'; end if;
@@ -33,12 +43,12 @@ begin
   new.last_edited_by := case when v_content then v_uid else old.last_edited_by end;
   new.submitted_by := old.submitted_by; new.submitted_at := old.submitted_at;
   if old.status = 'draft' and new.status = 'in_approval' then
-    if length(btrim(coalesce(new.change_note, ''))) < 5 then raise exception 'form_change_note_required' using errcode = '22023'; end if;
+    if private.form_reason_len(new.change_note) < 5 then raise exception 'form_change_note_required' using errcode = '22023'; end if;
     v_errs := private.validate_form_definition(new.title, new.languages, new.definition);
     if jsonb_array_length(v_errs) > 0 then raise exception 'form_validation_failed' using errcode = '22023', detail = v_errs::text; end if;
     new.submitted_by := v_uid; new.submitted_at := now(); new.return_reason := null;
   elsif old.status = 'in_approval' and new.status = 'draft' then
-    if length(btrim(coalesce(new.return_reason, ''))) < 5 then raise exception 'form_return_reason_required' using errcode = '23514'; end if;
+    if private.form_reason_len(new.return_reason) < 5 then raise exception 'form_return_reason_required' using errcode = '23514'; end if;
     new.submitted_by := null; new.submitted_at := null;
   elsif old.status = 'in_approval' and new.status = 'published' then
     if not exists (select 1 from hse.form_versions v where v.template_id = new.id and v.approved_at = now() and v.approved_by = v_uid) then

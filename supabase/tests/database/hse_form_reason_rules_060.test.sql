@@ -2,7 +2,7 @@
 -- The test embeds the rollback (to rebuild the 059 state, because CI applies every migration first) and the migration
 -- (checked against the files by scripts/check_060_embed.sh). Needs 058 and 059 applied. Rolled back at the end.
 begin;
-select extensions.plan(18);
+select extensions.plan(36);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -84,6 +84,7 @@ begin
   return null;
 end $f$;
 revoke all on function private.audit_form_status() from public, anon, authenticated;
+drop function if exists private.form_reason_len(text);
 -- END EMBEDDED 060 ROLLBACK
 reset role;
 -- BEGIN EMBEDDED 060
@@ -92,7 +93,17 @@ reset role;
 -- api.form_set_status p_reason). Return reason and change note also need 5 characters.
 -- The reason is used once: the audit trigger clears the transaction-local reason after writing the event, so a
 -- later direct update in the same transaction cannot reuse it.
+-- A statement that changes several rows to retired or archived: the audit trigger runs after the statement's rows are
+-- checked, so one reason covers the whole statement and is then cleared (tested). Reasons are a record, not a
+-- security boundary: a user can set the setting himself; the permission checks decide who may act.
 -- New migration on top of 059 (059 is not edited). Roll back with supabase/rollbacks/202611250060_hse_form_reason_rules.rollback.sql.
+
+-- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP and other Unicode
+-- spaces are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
+create or replace function private.form_reason_len(p_text text) returns integer language sql immutable set search_path = '' as $f$
+  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]', '', 'g'))
+$f$;
+revoke all on function private.form_reason_len(text) from public, anon, authenticated;
 
 create or replace function private.guard_form_template_write() returns trigger language plpgsql security definer set search_path = '' as $f$
 declare v_uid uuid := private.form_session_user(); v_content boolean; v_errs jsonb; v_ok boolean;
@@ -113,7 +124,7 @@ begin
   if not v_ok then raise exception 'form_status_transition_not_allowed' using errcode = '23514', detail = old.status || ' to ' || new.status; end if;
   if old.status = 'published' and new.status in ('retired','archived') and not private.can_access_hse(new.tenant_id, 'hse.forms.retire', null, true) then
     raise exception 'form_retire_not_permitted' using errcode = '42501'; end if;
-  if old.status <> new.status and new.status in ('retired','archived') and length(btrim(coalesce(current_setting('sentriq.form_reason', true), ''))) < 5 then
+  if old.status <> new.status and new.status in ('retired','archived') and private.form_reason_len(current_setting('sentriq.form_reason', true)) < 5 then
     raise exception 'form_reason_required' using errcode = '23514'; end if;
   v_content := row(new.title, new.category, new.definition, new.languages) is distinct from row(old.title, old.category, old.definition, old.languages);
   if v_content and old.status = 'in_approval' then raise exception 'form_locked_in_approval' using errcode = '23514'; end if;
@@ -122,12 +133,12 @@ begin
   new.last_edited_by := case when v_content then v_uid else old.last_edited_by end;
   new.submitted_by := old.submitted_by; new.submitted_at := old.submitted_at;
   if old.status = 'draft' and new.status = 'in_approval' then
-    if length(btrim(coalesce(new.change_note, ''))) < 5 then raise exception 'form_change_note_required' using errcode = '22023'; end if;
+    if private.form_reason_len(new.change_note) < 5 then raise exception 'form_change_note_required' using errcode = '22023'; end if;
     v_errs := private.validate_form_definition(new.title, new.languages, new.definition);
     if jsonb_array_length(v_errs) > 0 then raise exception 'form_validation_failed' using errcode = '22023', detail = v_errs::text; end if;
     new.submitted_by := v_uid; new.submitted_at := now(); new.return_reason := null;
   elsif old.status = 'in_approval' and new.status = 'draft' then
-    if length(btrim(coalesce(new.return_reason, ''))) < 5 then raise exception 'form_return_reason_required' using errcode = '23514'; end if;
+    if private.form_reason_len(new.return_reason) < 5 then raise exception 'form_return_reason_required' using errcode = '23514'; end if;
     new.submitted_by := null; new.submitted_at := null;
   elsif old.status = 'in_approval' and new.status = 'published' then
     if not exists (select 1 from hse.form_versions v where v.template_id = new.id and v.approved_at = now() and v.approved_by = v_uid) then
@@ -169,7 +180,23 @@ select set_config('t60.w', api.form_create_draft('e1000000-0000-0000-0000-000000
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select set_config('t60.v', api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"V","ar":"س"}','Safety',extensions.d59())::text, true);
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select set_config('t60.t1', api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"T1","ar":"س"}','Safety',extensions.d59())::text, true);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select set_config('t60.t2', api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"T2","ar":"س"}','Safety',extensions.d59())::text, true);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select set_config('t60.y', api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"Y","ar":"س"}','Safety',extensions.d59())::text, true);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,'abcd')$$, '22023', 'form_change_note_required', 'C01 a change note of 4 characters is refused');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,'😀😀😀')$$, '22023', 'form_change_note_required', 'C01 a change note of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\t\t\t\t\t')$$, '22023', 'form_change_note_required', 'C01 a change note of tabs does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\n\n\n\n\n')$$, '22023', 'form_change_note_required', 'C01 a change note of newlines does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\u00a0\u00a0\u00a0\u00a0\u00a0')$$, '22023', 'form_change_note_required', 'C01 a change note of no-break spaces does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,'ab cd')$$, '22023', 'form_change_note_required', 'C01 a change note of letters split by spaces does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.lives_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,'abcde')$$, 'C02 a change note of 5 characters is accepted');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -185,6 +212,14 @@ select extensions.throws_ok($$select api.form_set_status(current_setting('t60.x'
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.lives_ok($$select api.form_set_status(current_setting('t60.x')::uuid,1,'archived','old form')$$, 'C08 retired to archived with a reason works');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived','😀😀😀')$$, '23514', 'form_reason_required', 'C09 a status reason of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\t\t\t\t\t')$$, '23514', 'form_reason_required', 'C09 a status reason of tabs does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\n\n\n\n\n')$$, '23514', 'form_reason_required', 'C09 a status reason of newlines does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\u00a0\u00a0\u00a0\u00a0\u00a0')$$, '23514', 'form_reason_required', 'C09 a status reason of no-break spaces does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived')$$, '23514', 'form_reason_required', 'C09 draft to archived without a reason is refused');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$update hse.form_templates set status='archived' where id=current_setting('t60.z')::uuid$$, '23514', 'form_reason_required', 'C10 a direct table update to archived has no reason and is refused');
@@ -195,7 +230,24 @@ select extensions.lives_ok($$select api.form_set_status(current_setting('t60.z')
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is(((select summary->>'reason' from audit.events where record_id=current_setting('t60.z')::uuid and action_key='hse.form_templates.status.archived')), 'not needed', 'C12 the reason is in the audit event');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.lives_ok($$select api.form_set_status(current_setting('t60.y')::uuid,1,'archived','😀😀😀😀😀')$$, 'C11a a status reason of 5 emoji (5 characters) is accepted');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.lives_ok($$do $d$ begin perform set_config('sentriq.form_reason','multi row ok',true); update hse.form_templates set status='archived' where id in (current_setting('t60.t1')::uuid,current_setting('t60.t2')::uuid); end $d$ $$, 'C12a one statement archiving two draft rows with one reason works (the reason is cleared after the statement)');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is(((select count(*)::int from hse.form_templates where id in (current_setting('t60.t1')::uuid,current_setting('t60.t2')::uuid) and status='archived')), 2, 'C12b both rows were archived');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$do $d$ begin perform set_config('sentriq.form_reason','',true); update hse.form_templates set status='draft' where id in (current_setting('t60.t1')::uuid,current_setting('t60.t2')::uuid); update hse.form_templates set status='archived' where id=current_setting('t60.t1')::uuid; end $d$ $$, '23514', 'form_reason_required', 'C12c after the statement the reason is gone: a second direct archive in the same transaction is refused');
+select extensions.is(((select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.proname='set_config' and n.nspname in ('public','graphql_public','api','core','iam','hse','audit'))), 0, 'D01 no set_config function in any schema PostgREST exposes (supabase/config.toml api.schemas), so it is not callable as rpc');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select api.form_submit_for_approval(current_setting('t60.w')::uuid,1,'first version');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,'😀😀😀')$$, '23514', 'form_return_reason_required', 'C13 a return reason of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\t\t\t\t\t')$$, '23514', 'form_return_reason_required', 'C13 a return reason of tabs does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\n\n\n\n\n')$$, '23514', 'form_return_reason_required', 'C13 a return reason of newlines does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\u00a0\u00a0\u00a0\u00a0\u00a0')$$, '23514', 'form_return_reason_required', 'C13 a return reason of no-break spaces does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,'abcd')$$, '23514', 'form_return_reason_required', 'C13 a return reason of 4 characters is refused');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -265,6 +317,7 @@ begin
   return null;
 end $f$;
 revoke all on function private.audit_form_status() from public, anon, authenticated;
+drop function if exists private.form_reason_len(text);
 -- END EMBEDDED 060 ROLLBACK
 select extensions.is(((position(' < 5' in pg_get_functiondef('private.guard_form_template_write()'::regprocedure)))::int), 0, 'R01 rollback removes the 5 character rules from the guard');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
