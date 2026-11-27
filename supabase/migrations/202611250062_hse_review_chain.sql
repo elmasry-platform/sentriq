@@ -218,7 +218,7 @@ begin
   where tenant_id = new.tenant_id and id = new.inspection_id
     and current_stage = new.stage and status in ('submitted', 'in_review') and revision = new.revision;
   get diagnostics v_rows = row_count;
-  if v_rows <> 1 then raise exception 'inspection review is stale' using errcode = '40001'; end if;
+  if v_rows <> 1 then raise exception 'inspection_review_stale' using errcode = 'P0409'; end if;
   return new;
 end $f$;
 

@@ -4,6 +4,7 @@
 #   Pass: exactly one decision wins, the other is refused, exactly one review row at that revision.
 # Scenario B (returned inspection): a sync answers op, api.inspection_resubmit and api.inspection_reassign at the same revision.
 #   Pass: exactly one of the three succeeds and the revision moved by exactly one.
+# Scenario C (two plain review INSERTs): one commits, the loser gets P0409 inspection_review_stale (not 40001), one review row.
 # Needs TEMPLATE_DB = a database with 058 to 062 applied (the script builds its own base databases from it).
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -49,6 +50,17 @@ for r in $(seq 1 "$ROUNDS"); do
   OK=$(( $(grep -c '"status": "applied"' /tmp/race062/sb.out) + $(grep -c "^RESUBMIT|" /tmp/race062/rb.out) + $(grep -c "^REASSIGN|" /tmp/race062/ab.out) ))
   NEWREV=$(psql -X -At -d race062r -c "select revision from hse.inspections where id='$INS'")
   if [ "$OK" -eq 1 ] && [ "$NEWREV" -eq $((REV+1)) ]; then :; else echo "B round $r FAIL: successes=$OK rev $REV->$NEWREV"; fail=1; fi
+  # ---- scenario C: two plain INSERTs of a review for the same stage and revision (the trigger path, not the RPC)
+  dropdb --if-exists race062r >/dev/null 2>&1; createdb -T race062a race062r
+  REV=$(psql -X -At -d race062r -c "select revision from hse.inspections where id='$INS'")
+  INS_SQL="insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('$TEN','$INS','reviewer_1','approved',private.current_membership_id('$TEN'),auth.uid(),null,$REV,'{}')"
+  for u in $U2 $U3; do { echo '\set VERBOSITY verbose'; as $u; echo "begin;"; echo "$INS_SQL;"; echo "select pg_sleep(0.6);"; echo "commit;"; } > /tmp/race062/c$u.sql
+    psql -X -At -d race062r -f /tmp/race062/c$u.sql > /tmp/race062/c$u.out 2>&1 & done
+  wait
+  CWON=$(cat /tmp/race062/c$U2.out /tmp/race062/c$U3.out | grep -c "^COMMIT")
+  CSTALE=$(cat /tmp/race062/c$U2.out /tmp/race062/c$U3.out | grep -c "P0409: inspection_review_stale")
+  CROWS=$(psql -X -At -d race062r -c "select count(*) from hse.inspection_reviews where inspection_id='$INS' and revision=$REV")
+  if [ "$CWON" -eq 1 ] && [ "$CSTALE" -eq 1 ] && [ "$CROWS" -eq 1 ]; then :; else echo "C round $r FAIL: commits=$CWON stale=$CSTALE rows=$CROWS"; fail=1; fi
 done
 dropdb --if-exists race062r >/dev/null 2>&1
-if [ $fail -eq 0 ]; then echo "PASS: $ROUNDS rounds of scenario A (exactly one winner) and scenario B (exactly one success, revision +1)"; else echo FAIL; exit 1; fi
+if [ $fail -eq 0 ]; then echo "PASS: $ROUNDS rounds of A (exactly one winner), B (exactly one success, revision +1), C (two plain review INSERTs: one commits, the other gets P0409 inspection_review_stale)"; else echo FAIL; exit 1; fi
