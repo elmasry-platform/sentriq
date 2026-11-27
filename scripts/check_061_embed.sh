@@ -14,3 +14,6 @@ check() { local want n i got
   echo "ok: $n embedded $1 copy matches ($want)"; }
 check migration supabase/migrations/202611250061_hse_inspection_sync.sql "-- BEGIN EMBEDDED 061" "-- END EMBEDDED 061"
 check rollback supabase/rollbacks/202611250061_hse_inspection_sync.rollback.sql "-- BEGIN EMBEDDED 061 ROLLBACK" "-- END EMBEDDED 061 ROLLBACK"
+# The private schema must not be exposed through the API (the sync helpers live there).
+if grep -E '^schemas *=' supabase/config.toml | grep -q '"private"'; then echo "FAIL: private is in the API schemas list" >&2; exit 1; fi
+echo "ok: private is not in the API schemas list"

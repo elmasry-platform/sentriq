@@ -3,6 +3,7 @@
 -- PINNED published snapshot (form_version_id), never against the template: visibility, required, types, ranges,
 -- choice keys. Hidden answers are dropped (kept on the device only), and the dropped list with the rule that hid
 -- each question is stored and audited at submit. A finding on a hidden question is never deleted.
+-- Visibility is computed from the raw answers, hidden ones included, in one pass with no chaining (same as the UI evaluator).
 -- Roll back with supabase/rollbacks/202611250061_hse_inspection_sync.rollback.sql.
 
 create or replace function private.form_is_empty(p_value jsonb) returns boolean language sql immutable set search_path = '' as $f$
@@ -117,7 +118,7 @@ begin
       v_ok := jsonb_typeof(v_val) = 'string';
       if v_ok then
         v_txt := v_val #>> '{}';
-        if length(v_txt) > coalesce(nullif(v_valid->>'maxLength','')::int, nullif(v_cfg->>'maxLength','')::int, 100000) then v_err := v_err || private.form_err('answer_too_long', v_id, null); end if;
+        if length(v_txt) > least(coalesce(nullif(v_valid->>'maxLength','')::int, nullif(v_cfg->>'maxLength','')::int, 20000), 20000) then v_err := v_err || private.form_err('answer_too_long', v_id, null); end if;
         if length(v_txt) < coalesce(nullif(v_cfg->>'minLength','')::int, 0) then v_err := v_err || private.form_err('answer_too_short', v_id, null); end if;
       end if;
     elsif v_type in ('integer','decimal') then
@@ -250,33 +251,51 @@ alter table hse.inspection_evaluations enable row level security;
 alter table hse.inspection_evaluations force row level security;
 drop policy if exists inspection_evaluations_read on hse.inspection_evaluations;
 create policy inspection_evaluations_read on hse.inspection_evaluations for select to authenticated
-  using (not (select private.is_platform_operator()) and exists (select 1 from hse.inspections i where i.tenant_id = inspection_evaluations.tenant_id and i.id = inspection_evaluations.inspection_id));
+  using (not (select private.is_platform_operator()) and exists (select 1 from hse.inspections i where i.tenant_id = inspection_evaluations.tenant_id and i.id = inspection_evaluations.inspection_id
+    and i.inspector_membership_id is distinct from private.current_membership_id(i.tenant_id)));
 revoke all on hse.inspection_evaluations from public, anon, authenticated;
 grant select on hse.inspection_evaluations to authenticated;
 drop trigger if exists audit_row_change on hse.inspection_evaluations;
 create trigger audit_row_change after insert or update or delete on hse.inspection_evaluations for each row execute function private.audit_row_change();
 
 create or replace function private.sync_log(p_tenant uuid, p_op uuid, p_type text, p_inspection uuid, p_hash text, p_result jsonb) returns void
-language sql security definer set search_path = '' as $f$
+language plpgsql security definer set search_path = '' as $f$
+begin
+  if auth.uid() is null or private.current_membership_id(p_tenant) is null then return; end if;
   insert into hse.sync_operations(tenant_id, client_op_id, user_id, op_type, inspection_id, payload_hash, result, reason)
-  values (p_tenant, p_op, auth.uid(), p_type, p_inspection, p_hash, p_result, p_result->>'reason')
-$f$;
+  values (p_tenant, p_op, auth.uid(), p_type, p_inspection, p_hash, p_result, p_result->>'reason');
+end $f$;
 create or replace function private.sync_finding_questions(p_tenant uuid, p_inspection uuid) returns text[]
 language sql stable security definer set search_path = '' as $f$
   select coalesce(array_agg(distinct f.question_id), '{}') from hse.findings f
    where f.tenant_id = p_tenant and f.inspection_id = p_inspection and f.question_id is not null
 $f$;
 create or replace function private.sync_save_evaluation(p_tenant uuid, p_inspection uuid, p_revision int, p_dropped jsonb, p_confirmed text[], p_score jsonb) returns void
-language sql security definer set search_path = '' as $f$
+language plpgsql security definer set search_path = '' as $f$
+declare v_me uuid := private.current_membership_id(p_tenant);
+begin
+  if auth.uid() is null or v_me is null or not exists (select 1 from hse.inspections i where i.tenant_id = p_tenant and i.id = p_inspection and i.inspector_membership_id = v_me) then
+    raise exception 'evaluation_not_permitted' using errcode = '42501';
+  end if;
   insert into hse.inspection_evaluations(tenant_id, inspection_id, revision, dropped, confirmed_hidden_findings, score)
   values (p_tenant, p_inspection, p_revision, p_dropped, p_confirmed, p_score)
   on conflict (tenant_id, inspection_id) do update set revision = excluded.revision, dropped = excluded.dropped,
-    confirmed_hidden_findings = excluded.confirmed_hidden_findings, score = excluded.score, evaluated_at = now()
-$f$;
+    confirmed_hidden_findings = excluded.confirmed_hidden_findings, score = excluded.score, evaluated_at = now();
+  -- the submit audit: which questions were dropped, which rule hid each, which hidden findings were confirmed
+  insert into audit.events(tenant_id, actor_user_id, actor_membership_id, scope_kind, action_key, record_type, record_id, summary)
+  values (p_tenant, auth.uid(), v_me, 'tenant', 'hse.inspection.submit', 'hse.inspections', p_inspection,
+    jsonb_build_object('revision', p_revision, 'dropped', p_dropped, 'confirmed_hidden_findings', to_jsonb(p_confirmed)));
+end $f$;
 revoke all on function private.sync_log(uuid,uuid,text,uuid,text,jsonb), private.sync_finding_questions(uuid,uuid),
   private.sync_save_evaluation(uuid,uuid,int,jsonb,text[],jsonb) from public, anon, authenticated;
 grant execute on function private.sync_log(uuid,uuid,text,uuid,text,jsonb), private.sync_finding_questions(uuid,uuid),
   private.sync_save_evaluation(uuid,uuid,int,jsonb,text[],jsonb) to authenticated;
+
+-- One switch: may an inspection that was started on a version finish after its template is retired or archived? Default yes
+-- (it finishes on its pinned version; only new starts are refused). Changing it needs a new migration. Decision pending Mohamed.
+create or replace function private.inspection_finish_on_retired_allowed() returns boolean language sql immutable set search_path = '' as $f$ select true $f$;
+revoke all on function private.inspection_finish_on_retired_allowed() from public, anon, authenticated;
+grant execute on function private.inspection_finish_on_retired_allowed() to authenticated;
 
 -- One operation. Runs inside the caller's sub-transaction; raises SY001 with the reason as message and an errors list as detail.
 create or replace function private.sync_apply_op(p_op jsonb) returns jsonb
@@ -301,17 +320,22 @@ begin
     values (v_ins, v_tenant, (p_op->>'siteId')::uuid, t.id, v.id, coalesce(nullif(btrim(p_op->>'title'), ''), t.title->>'en', 'Inspection'), v_me);
     return jsonb_build_object('inspectionId', v_ins, 'revision', 1, 'formVersionId', v.id, 'version', v.version);
   end if;
-  select * into i from hse.inspections where tenant_id = v_tenant and id = v_ins;
+  -- the row is locked until the op ends, so two devices cannot overwrite each other (expectedRevision is then checked on the locked row)
+  select * into i from hse.inspections where tenant_id = v_tenant and id = v_ins for update;
   if i.id is null then raise exception 'assignment_revoked' using errcode = 'SY001'; end if;
-  if i.inspector_membership_id <> v_me and not private.can_manage_tenant(v_tenant) then raise exception 'assignment_revoked' using errcode = 'SY001'; end if;
+  -- only the assigned inspector uses sync; a tenant manager does not (decision pending Mohamed)
+  if i.inspector_membership_id <> v_me then raise exception 'assignment_revoked' using errcode = 'SY001'; end if;
   if not private.can_access_hse(v_tenant, 'hse.inspections.create', i.site_id, true) then raise exception 'site_access_lost' using errcode = 'SY001'; end if;
   if i.status <> 'draft' then
     raise exception '%', case when i.status = 'returned' then 'inspection_returned' else 'inspection_already_submitted' end using errcode = 'SY001'; end if;
-  if p_op ? 'expectedRevision' and (p_op->>'expectedRevision')::int <> i.revision then raise exception 'revision_conflict' using errcode = 'SY001'; end if;
+  if jsonb_typeof(p_op->'expectedRevision') is distinct from 'number' then
+    raise exception 'validation_failed' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('expected_revision_required'))::text; end if;
+  if (p_op->>'expectedRevision')::int <> i.revision then raise exception 'revision_conflict' using errcode = 'SY001'; end if;
   select * into v from hse.form_versions where tenant_id = v_tenant and template_id = i.template_id and id = i.form_version_id;
   v_def := v.snapshot->'definition';
   if v_type = 'answers' then
     if jsonb_typeof(p_op->'answers') is distinct from 'array' then raise exception 'validation_failed' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('answers_not_an_array'))::text; end if;
+    if jsonb_array_length(p_op->'answers') > 500 then raise exception 'validation_failed' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('too_many_answers'))::text; end if;
     select coalesce(jsonb_agg(m), '[]'::jsonb) into v_merged from (
       select o as m from jsonb_array_elements(i.answers) o where not exists (select 1 from jsonb_array_elements(p_op->'answers') n where n->>'questionId' = o->>'questionId')
       union all select n from jsonb_array_elements(p_op->'answers') n where jsonb_typeof(n) = 'object' and n->'value' is not null and n->'value' <> 'null'::jsonb) s;
@@ -321,7 +345,7 @@ begin
     return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'hidden', v_ev->'dropped');
   elsif v_type = 'submit' then
     select * into t from hse.form_templates where tenant_id = v_tenant and id = i.template_id;
-    if t.status in ('retired', 'archived') then raise exception 'template_version_retired_or_missing' using errcode = 'SY001'; end if;
+    if t.status in ('retired', 'archived') and not private.inspection_finish_on_retired_allowed() then raise exception 'template_version_retired_or_missing' using errcode = 'SY001'; end if;
     v_ev := private.inspection_evaluate(v_def, i.answers, true);
     if jsonb_array_length(v_ev->'errors') > 0 then raise exception 'validation_failed' using errcode = 'SY001', detail = (v_ev->'errors')::text; end if;
     select coalesce(array_agg(x), '{}') into v_conf from jsonb_array_elements_text(coalesce(p_op->'confirmHiddenQuestionIds', '[]'::jsonb)) x;
@@ -335,7 +359,7 @@ begin
     update hse.inspections set answers = v_ev->'kept', status = 'submitted', current_stage = 'reviewer_1', submitted_at = now(), revision = revision + 1 where tenant_id = v_tenant and id = v_ins returning revision into v_rev;
     perform private.sync_save_evaluation(v_tenant, v_ins, v_rev, v_ev->'dropped',
       coalesce((select array_agg(x->>'questionId') from jsonb_array_elements(v_ev->'dropped') x where x->>'questionId' = any (v_fq)), '{}'), v_ev->'score');
-    return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'dropped', v_ev->'dropped', 'score', v_ev->'score');
+    return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'dropped', v_ev->'dropped');
   end if;
   raise exception 'op_not_supported' using errcode = 'SY001';
 end $f$;
@@ -352,6 +376,7 @@ begin
   if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   if p_ops is null or jsonb_typeof(p_ops) <> 'array' then raise exception 'ops_not_an_array' using errcode = '22023'; end if;
   if jsonb_array_length(p_ops) > 200 then raise exception 'too_many_ops' using errcode = '22023'; end if;
+  if octet_length(p_ops::text) > 1048576 then raise exception 'payload_too_large' using errcode = '22023'; end if;
   for v_op in select * from jsonb_array_elements(p_ops) loop
     begin
       v_tenant := (v_op->>'tenantId')::uuid; v_cid := (v_op->>'clientOpId')::uuid; v_ins := (v_op->>'inspectionId')::uuid; v_type := v_op->>'op';
