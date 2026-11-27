@@ -1,7 +1,7 @@
 -- 062 (HSE M04): review chain 0 to 3, return with flags, hybrid resubmission rule, history, review RPCs.
 -- Embeds the rollback and the migration (checked by scripts/check_062_embed.sh). Needs 058 to 061 applied. Rolled back at the end.
 begin;
-select extensions.plan(115);
+select extensions.plan(121);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -364,7 +364,7 @@ begin
       new.current_stage := v_plan->>'stage'; new.submitted_at := now();
       new.status := case when v_plan->>'stage' is null then 'approved' else 'submitted' end;
       perform set_config('sentriq.inspection_plan', v_plan::text, true);
-    elsif not v_is_manager and new.current_stage is distinct from old.current_stage then
+    elsif new.current_stage is distinct from old.current_stage then
       raise exception 'inspection fields or transition are restricted' using errcode = '42501';
     end if;
     return new;
@@ -611,6 +611,8 @@ begin
   if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
   if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
   if i.status not in ('submitted', 'in_review') then raise exception 'inspection_not_reviewable' using errcode = '23514'; end if;
+  -- never self-review (decision D10): the assigned inspector cannot decide on their own inspection
+  if i.inspector_membership_id = private.current_membership_id(i.tenant_id) then raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
   if p_decision = 'returned' then
     if private.form_reason_len(p_reason) < 5 then raise exception 'reason_too_short' using errcode = '23514'; end if;
     select snapshot into v_snap from hse.form_versions where tenant_id = i.tenant_id and id = i.form_version_id;
@@ -636,7 +638,7 @@ grant execute on function api.inspection_review_decide(uuid, integer, text, text
 create or replace view api.v_inspection_history with (security_invoker = true) as
   select h.id, h.tenant_id, h.inspection_id as "inspectionId", h.event, h.revision, h.actor_user_id as "actorUserId", h.previous_stage as "previousStage",
          h.next_stage as "nextStage", h.reason, h.changed_question_ids as "changedQuestionIds", h.flagged_question_ids as "flaggedQuestionIds",
-         h.no_change as "noChange", h.resumed, h.forced_review as "forcedReview", h.created_at as "createdAt"
+         h.no_change as "noChange", h.resumed, h.forced_review as "forcedReview", h.from_membership_id as "fromMembershipId", h.to_membership_id as "toMembershipId", h.created_at as "createdAt"
     from hse.inspection_history h;
 revoke all on api.v_inspection_history from public, anon;
 grant select on api.v_inspection_history to authenticated;
@@ -1127,6 +1129,22 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.throws_ok($$select api.inspection_reassign('e4000000-0000-0000-0000-000000000035',2,(select id from iam.memberships where user_id='e0000000-0000-0000-0000-000000000004' and tenant_id='e1000000-0000-0000-0000-00000000000a'))$$, '22023', 'inspector_no_site_access', 'RA10 the new inspector needs the create key at the site (employee without it refused)');
 select extensions.lives_ok($$select api.inspection_reassign('e4000000-0000-0000-0000-000000000035',2,(select id from iam.memberships where user_id='e0000000-0000-0000-0000-000000000003' and tenant_id='e1000000-0000-0000-0000-00000000000a'))$$, 'RA11 positive control: a member with site access can be the new inspector');
 reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000216", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000036", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000217", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000036", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000218", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000036", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.inspection_review_decide('e4000000-0000-0000-0000-000000000036',3,'approved',null,null)$$, '42501', 'self_review_not_allowed', 'D10-1 the inspector cannot approve their own inspection through the review RPC');
+select extensions.throws_ok($$select api.inspection_review_decide('e4000000-0000-0000-0000-000000000036',3,'returned','not mine ok',null)$$, '42501', 'self_review_not_allowed', 'D10-2 nor return it');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.lives_ok($$select api.inspection_review_decide('e4000000-0000-0000-0000-000000000036',3,'approved',null,null)$$, 'D10-3 positive control: another reviewer can decide');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$update hse.inspections set status='in_review', current_stage='final_reviewer', revision=revision+1 where id='e4000000-0000-0000-0000-000000000036'$$, '42501', null, 'D10-4 the inspector (also a manager) cannot move the stage of their own inspection by a plain update');
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000036')), 'in_review/reviewer_2', 'D10-5 the stage is unchanged');
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select count(*)::int from api.v_inspection_history where "toMembershipId" is not null and event='reassigned')), (select count(*)::int from hse.inspection_history where to_membership_id is not null and event='reassigned'), 'VW2 the history view exposes from and to membership for a reassign');
 -- BEGIN EMBEDDED 062 ROLLBACK
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
 drop function if exists api.inspection_reassign(uuid, integer, uuid);

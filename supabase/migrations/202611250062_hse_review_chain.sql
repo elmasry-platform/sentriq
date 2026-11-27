@@ -170,7 +170,7 @@ begin
       new.current_stage := v_plan->>'stage'; new.submitted_at := now();
       new.status := case when v_plan->>'stage' is null then 'approved' else 'submitted' end;
       perform set_config('sentriq.inspection_plan', v_plan::text, true);
-    elsif not v_is_manager and new.current_stage is distinct from old.current_stage then
+    elsif new.current_stage is distinct from old.current_stage then
       raise exception 'inspection fields or transition are restricted' using errcode = '42501';
     end if;
     return new;
@@ -417,6 +417,8 @@ begin
   if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
   if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
   if i.status not in ('submitted', 'in_review') then raise exception 'inspection_not_reviewable' using errcode = '23514'; end if;
+  -- never self-review (decision D10): the assigned inspector cannot decide on their own inspection
+  if i.inspector_membership_id = private.current_membership_id(i.tenant_id) then raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
   if p_decision = 'returned' then
     if private.form_reason_len(p_reason) < 5 then raise exception 'reason_too_short' using errcode = '23514'; end if;
     select snapshot into v_snap from hse.form_versions where tenant_id = i.tenant_id and id = i.form_version_id;
@@ -442,7 +444,7 @@ grant execute on function api.inspection_review_decide(uuid, integer, text, text
 create or replace view api.v_inspection_history with (security_invoker = true) as
   select h.id, h.tenant_id, h.inspection_id as "inspectionId", h.event, h.revision, h.actor_user_id as "actorUserId", h.previous_stage as "previousStage",
          h.next_stage as "nextStage", h.reason, h.changed_question_ids as "changedQuestionIds", h.flagged_question_ids as "flaggedQuestionIds",
-         h.no_change as "noChange", h.resumed, h.forced_review as "forcedReview", h.created_at as "createdAt"
+         h.no_change as "noChange", h.resumed, h.forced_review as "forcedReview", h.from_membership_id as "fromMembershipId", h.to_membership_id as "toMembershipId", h.created_at as "createdAt"
     from hse.inspection_history h;
 revoke all on api.v_inspection_history from public, anon;
 grant select on api.v_inspection_history to authenticated;
