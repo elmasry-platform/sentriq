@@ -407,6 +407,32 @@ end $f$;
 revoke all on function api.inspection_resubmit(uuid, integer, text) from public, anon;
 grant execute on function api.inspection_resubmit(uuid, integer, text) to authenticated;
 
+-- Review rules live on the review row itself, so a direct INSERT cannot skip them: no self review (D10), a return needs a reason of
+-- 5+ code points, flags only on a return and only for known questions. Stage and status stay with the reviews_insert policy.
+create or replace function private.guard_inspection_review_rules() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare i hse.inspections; v_snap jsonb; v_q text;
+begin
+  select * into i from hse.inspections where tenant_id = new.tenant_id and id = new.inspection_id;
+  if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
+  if auth.uid() is not null and i.inspector_membership_id = private.current_membership_id(new.tenant_id) then
+    raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
+  if new.decision = 'returned' then
+    if private.form_reason_len(new.reason) < 5 then raise exception 'reason_too_short' using errcode = '23514'; end if;
+    select snapshot into v_snap from hse.form_versions where tenant_id = i.tenant_id and id = i.form_version_id;
+    foreach v_q in array coalesce(new.flagged_question_ids, '{}') loop
+      if not exists (select 1 from jsonb_array_elements(v_snap->'definition'->'questions') q where q->>'id' = v_q) then
+        raise exception 'flag_unknown_question' using errcode = '22023', detail = v_q; end if;
+    end loop;
+  elsif cardinality(coalesce(new.flagged_question_ids, '{}')) > 0 then
+    raise exception 'flags_only_on_return' using errcode = '22023';
+  end if;
+  return new;
+end $f$;
+revoke all on function private.guard_inspection_review_rules() from public, anon, authenticated;
+drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
+create trigger a_inspection_review_rules before insert on hse.inspection_reviews for each row execute function private.guard_inspection_review_rules();
+
 -- api.inspection_review_decide: approve or return the current stage. A return needs a reason (5+) and may flag questions.
 create or replace function api.inspection_review_decide(p_id uuid, p_expected_revision integer, p_decision text, p_reason text, p_flagged_question_ids text[] default null) returns jsonb
 language plpgsql security invoker set search_path = '' as $f$

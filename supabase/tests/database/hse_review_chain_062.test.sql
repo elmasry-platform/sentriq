@@ -1,7 +1,7 @@
 -- 062 (HSE M04): review chain 0 to 3, return with flags, hybrid resubmission rule, history, review RPCs.
 -- Embeds the rollback and the migration (checked by scripts/check_062_embed.sh). Needs 058 to 061 applied. Rolled back at the end.
 begin;
-select extensions.plan(121);
+select extensions.plan(129);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -22,6 +22,8 @@ create function extensions.d62_L() returns jsonb language sql immutable as $f$ s
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- BEGIN EMBEDDED 062 ROLLBACK
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
+drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
+drop function if exists private.guard_inspection_review_rules();
 drop function if exists api.inspection_reassign(uuid, integer, uuid);
 drop view if exists api.v_inspection_history;
 drop function if exists api.inspection_review_decide(uuid, integer, text, text, text[]);
@@ -601,6 +603,32 @@ end $f$;
 revoke all on function api.inspection_resubmit(uuid, integer, text) from public, anon;
 grant execute on function api.inspection_resubmit(uuid, integer, text) to authenticated;
 
+-- Review rules live on the review row itself, so a direct INSERT cannot skip them: no self review (D10), a return needs a reason of
+-- 5+ code points, flags only on a return and only for known questions. Stage and status stay with the reviews_insert policy.
+create or replace function private.guard_inspection_review_rules() returns trigger
+language plpgsql security definer set search_path = '' as $f$
+declare i hse.inspections; v_snap jsonb; v_q text;
+begin
+  select * into i from hse.inspections where tenant_id = new.tenant_id and id = new.inspection_id;
+  if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
+  if auth.uid() is not null and i.inspector_membership_id = private.current_membership_id(new.tenant_id) then
+    raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
+  if new.decision = 'returned' then
+    if private.form_reason_len(new.reason) < 5 then raise exception 'reason_too_short' using errcode = '23514'; end if;
+    select snapshot into v_snap from hse.form_versions where tenant_id = i.tenant_id and id = i.form_version_id;
+    foreach v_q in array coalesce(new.flagged_question_ids, '{}') loop
+      if not exists (select 1 from jsonb_array_elements(v_snap->'definition'->'questions') q where q->>'id' = v_q) then
+        raise exception 'flag_unknown_question' using errcode = '22023', detail = v_q; end if;
+    end loop;
+  elsif cardinality(coalesce(new.flagged_question_ids, '{}')) > 0 then
+    raise exception 'flags_only_on_return' using errcode = '22023';
+  end if;
+  return new;
+end $f$;
+revoke all on function private.guard_inspection_review_rules() from public, anon, authenticated;
+drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
+create trigger a_inspection_review_rules before insert on hse.inspection_reviews for each row execute function private.guard_inspection_review_rules();
+
 -- api.inspection_review_decide: approve or return the current stage. A return needs a reason (5+) and may flag questions.
 create or replace function api.inspection_review_decide(p_id uuid, p_expected_revision integer, p_decision text, p_reason text, p_flagged_question_ids text[] default null) returns jsonb
 language plpgsql security invoker set search_path = '' as $f$
@@ -1145,8 +1173,26 @@ reset role; select set_config('request.jwt.claim.sub','',true); select set_confi
 select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000036')), 'in_review/reviewer_2', 'D10-5 the stage is unchanged');
 reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
 select extensions.is(((select count(*)::int from api.v_inspection_history where "toMembershipId" is not null and event='reassigned')), (select count(*)::int from hse.inspection_history where to_membership_id is not null and event='reassigned'), 'VW2 the history view exposes from and to membership for a reassign');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000219", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000037", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000220", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000037", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000221", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000037", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','approved',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{}')$$, '42501', 'self_review_not_allowed', 'DI1 a plain INSERT of own approval is refused (inspector, direct)');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{}')$$, '23514', 'reason_too_short', 'DI2 a plain INSERT of a return with no reason is refused');
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),'abcd',3,'{}')$$, '23514', 'reason_too_short', 'DI3 a plain INSERT of a return with a 4 character reason is refused');
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),'good reason',3,'{nope}')$$, '22023', 'flag_unknown_question', 'DI4 a plain INSERT with an unknown flag is refused');
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','approved',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{q3}')$$, '22023', 'flags_only_on_return', 'DI5 a plain INSERT of an approval with flags is refused');
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_2','approved',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{}')$$, '42501', 'new row violates row-level security policy for table "inspection_reviews"', 'DI6 a plain INSERT for a stage that is not the current stage is refused (policy)');
+select extensions.lives_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),'good reason',3,'{q3}')$$, 'DI7 positive control: a valid plain INSERT of a return works');
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000037')), 'returned/reviewer_1', 'DI8 the valid direct insert moved the inspection through the same trigger chain');
 -- BEGIN EMBEDDED 062 ROLLBACK
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
+drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
+drop function if exists private.guard_inspection_review_rules();
 drop function if exists api.inspection_reassign(uuid, integer, uuid);
 drop view if exists api.v_inspection_history;
 drop function if exists api.inspection_review_decide(uuid, integer, text, text, text[]);

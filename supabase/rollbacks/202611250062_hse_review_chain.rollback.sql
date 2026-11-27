@@ -1,4 +1,6 @@
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
+drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
+drop function if exists private.guard_inspection_review_rules();
 drop function if exists api.inspection_reassign(uuid, integer, uuid);
 drop view if exists api.v_inspection_history;
 drop function if exists api.inspection_review_decide(uuid, integer, text, text, text[]);
