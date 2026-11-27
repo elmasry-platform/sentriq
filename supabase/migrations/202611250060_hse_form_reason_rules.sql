@@ -8,10 +8,10 @@
 -- security boundary: a user can set the setting himself; the permission checks decide who may act.
 -- New migration on top of 059 (059 is not edited). Roll back with supabase/rollbacks/202611250060_hse_form_reason_rules.rollback.sql.
 
--- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP and other Unicode
--- spaces are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
+-- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP, other Unicode
+-- spaces and zero-width characters U+200B to U+200D and U+2060 are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
 create or replace function private.form_reason_len(p_text text) returns integer language sql immutable set search_path = '' as $f$
-  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]', '', 'g'))
+  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]', '', 'g'))
 $f$;
 revoke all on function private.form_reason_len(text) from public, anon, authenticated;
 

@@ -2,7 +2,7 @@
 -- The test embeds the rollback (to rebuild the 059 state, because CI applies every migration first) and the migration
 -- (checked against the files by scripts/check_060_embed.sh). Needs 058 and 059 applied. Rolled back at the end.
 begin;
-select extensions.plan(36);
+select extensions.plan(42);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -98,10 +98,10 @@ reset role;
 -- security boundary: a user can set the setting himself; the permission checks decide who may act.
 -- New migration on top of 059 (059 is not edited). Roll back with supabase/rollbacks/202611250060_hse_form_reason_rules.rollback.sql.
 
--- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP and other Unicode
--- spaces are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
+-- Reason length: the number of characters that are not whitespace (spaces, tabs, newlines, NBSP, other Unicode
+-- spaces and zero-width characters U+200B to U+200D and U+2060 are removed first). Counted in code points, so an emoji counts as 1. The UI must count the same way.
 create or replace function private.form_reason_len(p_text text) returns integer language sql immutable set search_path = '' as $f$
-  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]', '', 'g'))
+  select length(regexp_replace(coalesce(p_text, ''), '[\s\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]', '', 'g'))
 $f$;
 revoke all on function private.form_reason_len(text) from public, anon, authenticated;
 
@@ -190,6 +190,10 @@ select extensions.throws_ok($$select api.form_submit_for_approval(current_settin
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,'😀😀😀')$$, '22023', 'form_change_note_required', 'C01 a change note of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\u200b\u200c\u200d\u200b\u200c\u200d')$$, '22023', 'form_change_note_required', 'C01 a change note of zero-width characters U+200B-200D does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\u2060\u2060\u2060\u2060\u2060')$$, '22023', 'form_change_note_required', 'C01 a change note of word joiner U+2060 does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\t\t\t\t\t')$$, '22023', 'form_change_note_required', 'C01 a change note of tabs does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_submit_for_approval(current_setting('t60.x')::uuid,1,E'\n\n\n\n\n')$$, '22023', 'form_change_note_required', 'C01 a change note of newlines does not count as 5 characters');
@@ -213,6 +217,10 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.lives_ok($$select api.form_set_status(current_setting('t60.x')::uuid,1,'archived','old form')$$, 'C08 retired to archived with a reason works');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived','😀😀😀')$$, '23514', 'form_reason_required', 'C09 a status reason of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\u200b\u200c\u200d\u200b\u200c\u200d')$$, '23514', 'form_reason_required', 'C09 a status reason of zero-width characters U+200B-200D does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\u2060\u2060\u2060\u2060\u2060')$$, '23514', 'form_reason_required', 'C09 a status reason of word joiner U+2060 does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_set_status(current_setting('t60.z')::uuid,1,'archived',E'\t\t\t\t\t')$$, '23514', 'form_reason_required', 'C09 a status reason of tabs does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -242,6 +250,10 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select api.form_submit_for_approval(current_setting('t60.w')::uuid,1,'first version');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,'😀😀😀')$$, '23514', 'form_return_reason_required', 'C13 a return reason of 3 emoji (3 characters, 12 bytes) does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\u200b\u200c\u200d\u200b\u200c\u200d')$$, '23514', 'form_return_reason_required', 'C13 a return reason of zero-width characters U+200B-200D does not count as 5 characters');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\u2060\u2060\u2060\u2060\u2060')$$, '23514', 'form_return_reason_required', 'C13 a return reason of word joiner U+2060 does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.throws_ok($$select api.form_return_to_draft(current_setting('t60.w')::uuid,1,E'\t\t\t\t\t')$$, '23514', 'form_return_reason_required', 'C13 a return reason of tabs does not count as 5 characters');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
