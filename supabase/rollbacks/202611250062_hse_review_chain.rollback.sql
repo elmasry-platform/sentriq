@@ -1,4 +1,5 @@
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
+drop function if exists api.inspection_reassign(uuid, integer, uuid);
 drop view if exists api.v_inspection_history;
 drop function if exists api.inspection_review_decide(uuid, integer, text, text, text[]);
 drop function if exists api.inspection_resubmit(uuid, integer, text);
@@ -163,3 +164,4 @@ alter table hse.inspection_reviews drop column if exists flagged_question_ids;
 drop function if exists private.validate_form_definition(jsonb, text[], jsonb);
 alter function private.validate_form_definition_base(jsonb, text[], jsonb) rename to validate_form_definition;
 drop function if exists private.inspection_chain(jsonb);
+drop table if exists private.inspection_reassign_ok;

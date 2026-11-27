@@ -111,6 +111,10 @@ begin
 end $f$;
 revoke all on function private.inspection_plan(hse.inspections, jsonb) from public, anon, authenticated;
 
+-- inspector reassign: the guard accepts an inspector change only when api.inspection_reassign registered it in this transaction
+create table if not exists private.inspection_reassign_ok (inspection_id uuid not null, txid bigint not null, new_membership uuid not null);
+revoke all on private.inspection_reassign_ok from public, anon, authenticated;
+
 -- 5. the update guard, rewritten for the chain. Managers (company superadmin with write access) keep their old freedom,
 -- except that an approved inspection is immutable for everybody.
 create or replace function private.guard_inspection_update() returns trigger
@@ -124,8 +128,18 @@ begin
     and private.can_access_hse(old.tenant_id, 'hse.inspections.create', old.site_id, true);
   v_is_inspector := old.inspector_membership_id = private.current_membership_id(old.tenant_id)
     and private.can_access_hse(old.tenant_id, 'hse.inspections.create', old.site_id, true);
-  if v_is_manager or v_is_inspector then
-    if not v_is_manager and ((to_jsonb(new) - array['answers', 'title', 'status', 'revision', 'updated_at', 'current_stage', 'submitted_at'])
+  -- a manager has no direct update right on workflow, answers or assignment. Reassign goes through api.inspection_reassign.
+  if v_is_inspector and new.inspector_membership_id is distinct from old.inspector_membership_id then
+    raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+  if not v_is_inspector and new.inspector_membership_id is distinct from old.inspector_membership_id
+     and not exists (select 1 from private.inspection_reassign_ok r where r.inspection_id = old.id and r.txid = txid_current() and r.new_membership = new.inspector_membership_id) then
+    raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+  if not v_is_inspector and new.inspector_membership_id is distinct from old.inspector_membership_id then
+    delete from private.inspection_reassign_ok where inspection_id = old.id; return new; end if;
+  if not v_is_inspector and old.status in ('draft', 'returned') and new.status = 'submitted' then
+    raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+  if v_is_inspector then
+    if ((to_jsonb(new) - array['answers', 'title', 'status', 'revision', 'updated_at', 'current_stage', 'submitted_at'])
         is distinct from (to_jsonb(old) - array['answers', 'title', 'status', 'revision', 'updated_at', 'current_stage', 'submitted_at'])
       or not ((old.status in ('draft', 'returned') and new.status = 'submitted') or new.status = old.status)
       or (old.status not in ('draft', 'returned') and (new.answers is distinct from old.answers or new.title is distinct from old.title))
@@ -424,3 +438,26 @@ create or replace view api.v_inspection_history with (security_invoker = true) a
     from hse.inspection_history h;
 revoke all on api.v_inspection_history from public, anon;
 grant select on api.v_inspection_history to authenticated;
+
+-- api.inspection_reassign: a company manager changes the assigned inspector (not on approved inspections). Audit event, history kept.
+create or replace function api.inspection_reassign(p_id uuid, p_expected_revision integer, p_membership_id uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $f$
+declare i hse.inspections;
+begin
+  select * into i from hse.inspections where id = p_id for update;
+  if i.id is null or auth.uid() is null or not private.can_manage_tenant(i.tenant_id) then raise exception 'inspection_not_found' using errcode = '22023'; end if;
+  if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
+  if i.status = 'approved' then raise exception 'approved inspection is immutable' using errcode = '23514'; end if;
+  if not exists (select 1 from iam.memberships m where m.id = p_membership_id and m.tenant_id = i.tenant_id and m.status = 'active') then
+    raise exception 'inspector_not_in_tenant' using errcode = '22023'; end if;
+  if p_membership_id = i.inspector_membership_id then raise exception 'inspector_unchanged' using errcode = '23514'; end if;
+  insert into private.inspection_reassign_ok values (i.id, txid_current(), p_membership_id);
+  update hse.inspections set inspector_membership_id = p_membership_id, revision = revision + 1 where id = i.id;
+  delete from private.inspection_reassign_ok where inspection_id = i.id;
+  insert into audit.events(tenant_id, actor_user_id, actor_membership_id, scope_kind, action_key, record_type, record_id, summary)
+  values (i.tenant_id, auth.uid(), private.current_membership_id(i.tenant_id), 'tenant', 'hse.inspection.reassign', 'hse.inspections', i.id,
+    jsonb_build_object('from', i.inspector_membership_id, 'to', p_membership_id, 'revision', i.revision + 1));
+  return jsonb_build_object('inspectionId', i.id, 'inspectorMembershipId', p_membership_id, 'revision', i.revision + 1);
+end $f$;
+revoke all on function api.inspection_reassign(uuid, integer, uuid) from public, anon;
+grant execute on function api.inspection_reassign(uuid, integer, uuid) to authenticated;
