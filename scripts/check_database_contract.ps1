@@ -144,7 +144,7 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250062_hse_review_chain.sql'
+$expectedLatestMigration = '202611250064_hse_form_rpc_fixups.sql'
 if ($migrations[-1].Name -ne $expectedLatestMigration) {
   throw 'The forward remediation migration is not the latest migration timestamp.'
 }
@@ -335,6 +335,21 @@ foreach ($pair in $pairs062) {
   if ($blocks062.Count -lt 1) { throw "No embedded 062 $($pair.Name) block found in hse_review_chain_062.test.sql." }
   foreach ($blk in $blocks062) {
     if ($blk.Groups[1].Value -ne $want062) { throw "DRIFT: an embedded 062 $($pair.Name) copy in hse_review_chain_062.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 064 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t064 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_form_rpc_fixups_064.test.sql')) -replace "`r`n", "`n")
+$pairs064 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250064_hse_form_rpc_fixups.sql'; Begin = '-- BEGIN EMBEDDED 064'; End = '-- END EMBEDDED 064' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250064_hse_form_rpc_fixups.rollback.sql'; Begin = '-- BEGIN EMBEDDED 064 ROLLBACK'; End = '-- END EMBEDDED 064 ROLLBACK' }
+)
+foreach ($pair in $pairs064) {
+  $want064 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx064 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks064 = [regex]::Matches($t064, $rx064)
+  if ($blocks064.Count -lt 1) { throw "No embedded 064 $($pair.Name) block found in hse_form_rpc_fixups_064.test.sql." }
+  foreach ($blk in $blocks064) {
+    if ($blk.Groups[1].Value -ne $want064) { throw "DRIFT: an embedded 064 $($pair.Name) copy in hse_form_rpc_fixups_064.test.sql differs from $($pair.File)." }
   }
 }
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
