@@ -144,7 +144,7 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250060_hse_form_reason_rules.sql'
+$expectedLatestMigration = '202611250061_hse_inspection_sync.sql'
 if ($migrations[-1].Name -ne $expectedLatestMigration) {
   throw 'The forward remediation migration is not the latest migration timestamp.'
 }
@@ -304,6 +304,22 @@ foreach ($pair in $pairs060) {
   if ($blocks060.Count -lt 1) { throw "No embedded 060 $($pair.Name) block found in hse_form_reason_rules_060.test.sql." }
   foreach ($blk in $blocks060) {
     if ($blk.Groups[1].Value -ne $want060) { throw "DRIFT: an embedded 060 $($pair.Name) copy in hse_form_reason_rules_060.test.sql differs from $($pair.File)." }
+  }
+}
+
+# Drift guard for the 061 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t061 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_inspection_sync_061.test.sql')) -replace "`r`n", "`n")
+$pairs061 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250061_hse_inspection_sync.sql'; Begin = '-- BEGIN EMBEDDED 061'; End = '-- END EMBEDDED 061' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250061_hse_inspection_sync.rollback.sql'; Begin = '-- BEGIN EMBEDDED 061 ROLLBACK'; End = '-- END EMBEDDED 061 ROLLBACK' }
+)
+foreach ($pair in $pairs061) {
+  $want061 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx061 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks061 = [regex]::Matches($t061, $rx061)
+  if ($blocks061.Count -lt 1) { throw "No embedded 061 $($pair.Name) block found in hse_inspection_sync_061.test.sql." }
+  foreach ($blk in $blocks061) {
+    if ($blk.Groups[1].Value -ne $want061) { throw "DRIFT: an embedded 061 $($pair.Name) copy in hse_inspection_sync_061.test.sql differs from $($pair.File)." }
   }
 }
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
