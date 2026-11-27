@@ -1,7 +1,7 @@
 -- 062 (HSE M04): review chain 0 to 3, return with flags, hybrid resubmission rule, history, review RPCs.
 -- Embeds the rollback and the migration (checked by scripts/check_062_embed.sh). Needs 058 to 061 applied. Rolled back at the end.
 begin;
-select extensions.plan(76);
+select extensions.plan(91);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -226,6 +226,8 @@ revoke all on function private.validate_form_definition(jsonb, text[], jsonb) fr
 grant execute on function private.validate_form_definition(jsonb, text[], jsonb) to authenticated;
 
 -- 2. flags on a return, and the append-only history
+-- Retention: answers_snapshot holds a copy of the submitted answers per submit and resubmit (needed to compute what changed). It is
+-- append-only like the audit log, so an erasure request needs a reviewed procedure (a platform-owner migration), not a delete. Open question for Mohamed.
 alter table hse.inspection_reviews add column if not exists flagged_question_ids text[] not null default '{}';
 
 create table if not exists hse.inspection_history (
@@ -305,6 +307,7 @@ revoke all on function private.inspection_plan(hse.inspections, jsonb) from publ
 create or replace function private.guard_inspection_update() returns trigger
 language plpgsql security definer set search_path = '' as $f$
 declare v_is_inspector boolean; v_is_reviewer boolean; v_is_manager boolean; v_snap jsonb; v_chain text[]; v_pos int; v_plan jsonb; v_next text;
+  v_ev jsonb; v_fq text[]; v_conf text[]; v_block jsonb := '[]'::jsonb; d jsonb;
 begin
   if old.status = 'approved' then raise exception 'approved inspection is immutable' using errcode = '23514'; end if;
   v_is_manager := exists (select 1 from iam.memberships m where m.tenant_id = old.tenant_id
@@ -321,7 +324,23 @@ begin
       raise exception 'inspection fields or transition are restricted' using errcode = '42501';
     end if;
     if old.status in ('draft', 'returned') and new.status = 'submitted' then
+      -- only the assigned inspector submits (a manager does not act for the inspector)
+      if not v_is_inspector then raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+      -- the same checks as the RPC, for a direct table update: validation, hidden answers dropped, findings on hidden questions
+      select snapshot into v_snap from hse.form_versions where tenant_id = old.tenant_id and id = old.form_version_id;
+      v_ev := private.inspection_evaluate(v_snap->'definition', new.answers, true);
+      if jsonb_array_length(v_ev->'errors') > 0 then raise exception 'validation_failed' using errcode = '22023', detail = (v_ev->'errors')::text; end if;
+      v_fq := private.sync_finding_questions(old.tenant_id, old.id);
+      v_conf := coalesce((select e.confirmed_hidden_findings from hse.inspection_evaluations e where e.tenant_id = old.tenant_id and e.inspection_id = old.id), '{}');
+      for d in select * from jsonb_array_elements(v_ev->'dropped') loop
+        if d->>'questionId' = any (v_fq) and not (d->>'questionId' = any (v_conf)) then
+          v_block := v_block || private.form_err('finding_on_hidden_question', d->>'questionId'); end if;
+      end loop;
+      if jsonb_array_length(v_block) > 0 then raise exception 'validation_failed' using errcode = '22023', detail = v_block::text; end if;
+      new.answers := v_ev->'kept';
       v_plan := private.inspection_plan(old, new.answers);
+      if old.status = 'returned' and (v_plan->>'noChange')::boolean and private.form_reason_len(current_setting('sentriq.inspection_reply', true)) < 10 then
+        raise exception 'reply_required_when_unchanged' using errcode = '23514'; end if;
       new.current_stage := v_plan->>'stage'; new.submitted_at := now();
       new.status := case when v_plan->>'stage' is null then 'approved' else 'submitted' end;
       perform set_config('sentriq.inspection_plan', v_plan::text, true);
@@ -385,6 +404,7 @@ begin
         coalesce(array(select jsonb_array_elements_text(v_plan->'changed')), '{}'), coalesce(array(select jsonb_array_elements_text(v_plan->'flags')), '{}'),
         (v_plan->>'noChange')::boolean, (v_plan->>'resumed')::boolean, (v_plan->>'forced')::boolean, v_plan->'kept');
     perform set_config('sentriq.inspection_plan', '', true);
+    perform set_config('sentriq.inspection_reply', '', true);
     if new.status = 'approved' then
       insert into hse.inspection_history(tenant_id, inspection_id, event, revision, actor_user_id, previous_stage, next_stage) values (new.tenant_id, new.id, 'approved', new.revision, auth.uid(), null, null);
     end if;
@@ -469,7 +489,7 @@ declare i hse.inspections;
 begin
   select * into i from hse.inspections where tenant_id = p_tenant and id = p_id;
   if i.id is null or auth.uid() is null or private.current_membership_id(p_tenant) is null
-     or (i.inspector_membership_id <> private.current_membership_id(p_tenant) and not private.can_manage_tenant(p_tenant)) then
+     or i.inspector_membership_id <> private.current_membership_id(p_tenant) then
     raise exception 'inspection_not_found' using errcode = '22023';
   end if;
   return private.inspection_plan(i, i.answers);
@@ -543,7 +563,7 @@ begin
   if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
   if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
   if i.status <> 'returned' then raise exception 'inspection_not_returned' using errcode = '23514'; end if;
-  if i.inspector_membership_id <> private.current_membership_id(i.tenant_id) and not private.can_manage_tenant(i.tenant_id) then
+  if i.inspector_membership_id <> private.current_membership_id(i.tenant_id) then
     raise exception 'inspection_not_permitted' using errcode = '42501'; end if;
   begin
     v_res := private.inspection_submit_apply(i.tenant_id, i.id, p_reply, null);
@@ -890,6 +910,100 @@ select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
 select extensions.is(((select count(*)::int from api.v_inspection_history where "inspectionId"='e4000000-0000-0000-0000-000000000001')), (select count(*)::int from hse.inspection_history where inspection_id='e4000000-0000-0000-0000-000000000001'), 'VW the history view shows the same rows (as the database owner, security invoker)');
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is((has_table_privilege('authenticated','hse.inspections','update')), true, 'DT0 authenticated can update hse.inspections directly, so the guard must carry the submit checks');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000175", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000021", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000176", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000021", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000177", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000021", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_review_decide('e4000000-0000-0000-0000-000000000021',3,'returned','direct path',array['q3']::text[]);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$update hse.inspections set status='submitted', revision=5 where id='e4000000-0000-0000-0000-000000000021'$$, '23514', 'reply_required_when_unchanged', 'DT1 a direct update that resubmits unchanged answers without a reply is refused');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$update hse.inspections set status='submitted', revision=5 where id='e4000000-0000-0000-0000-000000000021'$$, '42501', 'inspection fields or transition are restricted', 'DT2 a company superadmin cannot submit for the assigned inspector (direct update)');
+select extensions.throws_ok($$select api.inspection_resubmit('e4000000-0000-0000-0000-000000000021',4,'long enough reply here')$$, '42501', 'inspection_not_permitted', 'DT3 api.inspection_resubmit is for the assigned inspector only (manager refused)');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.lives_ok($$select api.inspection_resubmit('e4000000-0000-0000-0000-000000000021',4,'long enough reply here')$$, 'DT4 positive control: the assigned inspector can resubmit');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000178", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000022", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000179", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000022", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "yes"}, {"questionId": "q2", "value": "x"}, {"questionId": "q3", "value": 5}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000101','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000022','F','e0000000-0000-0000-0000-000000000005','medium','q2');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$update hse.inspections set status='submitted', revision=3 where id='e4000000-0000-0000-0000-000000000022'$$, '22023', 'validation_failed', 'DT5 a direct submit with a finding on a hidden question is refused');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000180", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000023", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000181", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000023", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "yes"}, {"questionId": "q2", "value": "x"}, {"questionId": "q3", "value": 5}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+update hse.inspections set status='submitted', revision=3 where id='e4000000-0000-0000-0000-000000000023';
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select count(*)::int from hse.inspections i, jsonb_array_elements(i.answers) x where i.id='e4000000-0000-0000-0000-000000000023' and x->>'questionId'='q2')), 0, 'DT6 a direct submit drops the hidden answer (q2) as the RPC does');
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000023')), 'submitted/reviewer_1', 'DT7 the direct submit enters reviewer_1');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000182", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000024", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000183", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000024", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$update hse.inspections set status='submitted', revision=3 where id='e4000000-0000-0000-0000-000000000024'$$, '22023', 'validation_failed', 'DT8 a direct submit with a missing required answer is refused');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000184", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000025", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000185", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000025", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000102','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000025','F','e0000000-0000-0000-0000-000000000005','critical','q3');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000186", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000025", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000025')), 'submitted/reviewer_1', 'CR1 critical finding on a 3 stage chain: normal entry at reviewer_1 (stages are not skipped)');
+select extensions.is(((select forced_review from hse.inspection_history where inspection_id='e4000000-0000-0000-0000-000000000025' and event='submitted')), false, 'CR2 not marked as forced when the chain has stages');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000187", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000026", "templateId": "$j$||(current_setting('t62.t1'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000188", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000026", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000103','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000026','F','e0000000-0000-0000-0000-000000000005','critical','q3');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000189", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000026", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000026')), 'submitted/final_reviewer', 'CR3 critical finding on a 1 stage chain enters the final reviewer');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000190", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000027", "templateId": "$j$||(current_setting('t62.t2'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000191", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000027", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000104','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000027','F','e0000000-0000-0000-0000-000000000005','critical','q3');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000192", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000027", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_review_decide('e4000000-0000-0000-0000-000000000027',3,'approved',null,null);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000027')), 'in_review/final_reviewer', 'CR4 critical finding on a 2 stage chain still needs both stages');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000193", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000028", "templateId": "$j$||(current_setting('t62.t3'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000194", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000028", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000195", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000028", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000105','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000028','F','e0000000-0000-0000-0000-000000000005','critical','q3');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_review_decide('e4000000-0000-0000-0000-000000000028',3,'approved',null,null);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000028')), 'in_review/reviewer_2', 'CR5 a critical finding added after submit does not shorten the chain');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000196", "op": "start", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000029", "templateId": "$j$||(current_setting('t62.t0'))||$j$", "siteId": "e3000000-0000-0000-0000-0000000000a1", "title": "J"}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000197", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000029", "expectedRevision": 1, "answers": [{"questionId": "q1", "value": "no"}, {"questionId": "q2", "value": "a"}, {"questionId": "q3", "value": 5}, {"questionId": "q7", "value": ["yes", "no"]}, {"questionId": "q8", "value": "x"}]}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by,priority,question_id) values ('e6000000-0000-0000-0000-000000000106','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','e4000000-0000-0000-0000-000000000029','F','e0000000-0000-0000-0000-000000000005','critical','q3');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000198", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000029", "expectedRevision": 2}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_review_decide('e4000000-0000-0000-0000-000000000029',3,'returned','forced return',array['q3']::text[]);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000199", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000029", "expectedRevision": 4, "answers": [{"questionId": "q3", "value": 2}]}]$j$)::jsonb);
+select api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000200", "op": "submit", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000029", "expectedRevision": 5}]$j$)::jsonb);
+reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000029')), 'submitted/final_reviewer', 'CR6 a forced review that was returned and resubmitted resumes at the final reviewer');
 -- BEGIN EMBEDDED 062 ROLLBACK
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
 drop view if exists api.v_inspection_history;

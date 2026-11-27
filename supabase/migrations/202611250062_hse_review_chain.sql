@@ -35,6 +35,8 @@ revoke all on function private.validate_form_definition(jsonb, text[], jsonb) fr
 grant execute on function private.validate_form_definition(jsonb, text[], jsonb) to authenticated;
 
 -- 2. flags on a return, and the append-only history
+-- Retention: answers_snapshot holds a copy of the submitted answers per submit and resubmit (needed to compute what changed). It is
+-- append-only like the audit log, so an erasure request needs a reviewed procedure (a platform-owner migration), not a delete. Open question for Mohamed.
 alter table hse.inspection_reviews add column if not exists flagged_question_ids text[] not null default '{}';
 
 create table if not exists hse.inspection_history (
@@ -114,6 +116,7 @@ revoke all on function private.inspection_plan(hse.inspections, jsonb) from publ
 create or replace function private.guard_inspection_update() returns trigger
 language plpgsql security definer set search_path = '' as $f$
 declare v_is_inspector boolean; v_is_reviewer boolean; v_is_manager boolean; v_snap jsonb; v_chain text[]; v_pos int; v_plan jsonb; v_next text;
+  v_ev jsonb; v_fq text[]; v_conf text[]; v_block jsonb := '[]'::jsonb; d jsonb;
 begin
   if old.status = 'approved' then raise exception 'approved inspection is immutable' using errcode = '23514'; end if;
   v_is_manager := exists (select 1 from iam.memberships m where m.tenant_id = old.tenant_id
@@ -130,7 +133,23 @@ begin
       raise exception 'inspection fields or transition are restricted' using errcode = '42501';
     end if;
     if old.status in ('draft', 'returned') and new.status = 'submitted' then
+      -- only the assigned inspector submits (a manager does not act for the inspector)
+      if not v_is_inspector then raise exception 'inspection fields or transition are restricted' using errcode = '42501'; end if;
+      -- the same checks as the RPC, for a direct table update: validation, hidden answers dropped, findings on hidden questions
+      select snapshot into v_snap from hse.form_versions where tenant_id = old.tenant_id and id = old.form_version_id;
+      v_ev := private.inspection_evaluate(v_snap->'definition', new.answers, true);
+      if jsonb_array_length(v_ev->'errors') > 0 then raise exception 'validation_failed' using errcode = '22023', detail = (v_ev->'errors')::text; end if;
+      v_fq := private.sync_finding_questions(old.tenant_id, old.id);
+      v_conf := coalesce((select e.confirmed_hidden_findings from hse.inspection_evaluations e where e.tenant_id = old.tenant_id and e.inspection_id = old.id), '{}');
+      for d in select * from jsonb_array_elements(v_ev->'dropped') loop
+        if d->>'questionId' = any (v_fq) and not (d->>'questionId' = any (v_conf)) then
+          v_block := v_block || private.form_err('finding_on_hidden_question', d->>'questionId'); end if;
+      end loop;
+      if jsonb_array_length(v_block) > 0 then raise exception 'validation_failed' using errcode = '22023', detail = v_block::text; end if;
+      new.answers := v_ev->'kept';
       v_plan := private.inspection_plan(old, new.answers);
+      if old.status = 'returned' and (v_plan->>'noChange')::boolean and private.form_reason_len(current_setting('sentriq.inspection_reply', true)) < 10 then
+        raise exception 'reply_required_when_unchanged' using errcode = '23514'; end if;
       new.current_stage := v_plan->>'stage'; new.submitted_at := now();
       new.status := case when v_plan->>'stage' is null then 'approved' else 'submitted' end;
       perform set_config('sentriq.inspection_plan', v_plan::text, true);
@@ -194,6 +213,7 @@ begin
         coalesce(array(select jsonb_array_elements_text(v_plan->'changed')), '{}'), coalesce(array(select jsonb_array_elements_text(v_plan->'flags')), '{}'),
         (v_plan->>'noChange')::boolean, (v_plan->>'resumed')::boolean, (v_plan->>'forced')::boolean, v_plan->'kept');
     perform set_config('sentriq.inspection_plan', '', true);
+    perform set_config('sentriq.inspection_reply', '', true);
     if new.status = 'approved' then
       insert into hse.inspection_history(tenant_id, inspection_id, event, revision, actor_user_id, previous_stage, next_stage) values (new.tenant_id, new.id, 'approved', new.revision, auth.uid(), null, null);
     end if;
@@ -278,7 +298,7 @@ declare i hse.inspections;
 begin
   select * into i from hse.inspections where tenant_id = p_tenant and id = p_id;
   if i.id is null or auth.uid() is null or private.current_membership_id(p_tenant) is null
-     or (i.inspector_membership_id <> private.current_membership_id(p_tenant) and not private.can_manage_tenant(p_tenant)) then
+     or i.inspector_membership_id <> private.current_membership_id(p_tenant) then
     raise exception 'inspection_not_found' using errcode = '22023';
   end if;
   return private.inspection_plan(i, i.answers);
@@ -352,7 +372,7 @@ begin
   if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
   if i.revision <> p_expected_revision then raise exception 'inspection_revision_conflict' using errcode = 'P0409'; end if;
   if i.status <> 'returned' then raise exception 'inspection_not_returned' using errcode = '23514'; end if;
-  if i.inspector_membership_id <> private.current_membership_id(i.tenant_id) and not private.can_manage_tenant(i.tenant_id) then
+  if i.inspector_membership_id <> private.current_membership_id(i.tenant_id) then
     raise exception 'inspection_not_permitted' using errcode = '42501'; end if;
   begin
     v_res := private.inspection_submit_apply(i.tenant_id, i.id, p_reply, null);
