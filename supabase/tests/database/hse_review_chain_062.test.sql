@@ -1,7 +1,7 @@
 -- 062 (HSE M04): review chain 0 to 3, return with flags, hybrid resubmission rule, history, review RPCs.
 -- Embeds the rollback and the migration (checked by scripts/check_062_embed.sh). Needs 058 to 061 applied. Rolled back at the end.
 begin;
-select extensions.plan(129);
+select extensions.plan(131);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -603,6 +603,7 @@ end $f$;
 revoke all on function api.inspection_resubmit(uuid, integer, text) from public, anon;
 grant execute on function api.inspection_resubmit(uuid, integer, text) to authenticated;
 
+-- This trigger is the single source of the review rules (reason 5+, flags, no self review). The RPC repeats the reason check only to fail early.
 -- Review rules live on the review row itself, so a direct INSERT cannot skip them: no self review (D10), a return needs a reason of
 -- 5+ code points, flags only on a return and only for known questions. Stage and status stay with the reviews_insert policy.
 create or replace function private.guard_inspection_review_rules() returns trigger
@@ -610,7 +611,11 @@ language plpgsql security definer set search_path = '' as $f$
 declare i hse.inspections; v_snap jsonb; v_q text;
 begin
   select * into i from hse.inspections where tenant_id = new.tenant_id and id = new.inspection_id;
-  if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
+  -- A missing inspection, or a caller with no membership in this tenant, raises nothing here: the reviews_insert policy rejects the row.
+  -- That keeps the error the same whether or not the id exists in another tenant.
+  if i.id is null then return new; end if;
+  if auth.uid() is not null and private.current_membership_id(new.tenant_id) is null then return new; end if;
+  -- auth.uid() is null only on the service or migration path: the self review check is skipped there (no signed-in reviewer).
   if auth.uid() is not null and i.inspector_membership_id = private.current_membership_id(new.tenant_id) then
     raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
   if new.decision = 'returned' then
@@ -1187,6 +1192,10 @@ select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, insp
 select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','approved',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{q3}')$$, '22023', 'flags_only_on_return', 'DI5 a plain INSERT of an approval with flags is refused');
 select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_2','approved',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),null,3,'{}')$$, '42501', 'new row violates row-level security policy for table "inspection_reviews"', 'DI6 a plain INSERT for a stage that is not the current stage is refused (policy)');
 select extensions.lives_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),'good reason',3,'{q3}')$$, 'DI7 positive control: a valid plain INSERT of a return works');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000006',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4000000-0000-0000-0000-000000000037','reviewer_1','returned',null,auth.uid(),'good reason',1,'{nope}')$$, '42501', 'new row violates row-level security policy for table "inspection_reviews"', 'DI9 a user with no membership in the tenant gets the policy error, not a rule error (no probing of ids)');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id, inspection_id, stage, decision, actor_membership_id, actor_user_id, reason, revision, flagged_question_ids) values ('e1000000-0000-0000-0000-00000000000a','e4999999-0000-0000-0000-000000000999','reviewer_1','returned',private.current_membership_id('e1000000-0000-0000-0000-00000000000a'),auth.uid(),'good reason',1,'{nope}')$$, '42501', 'new row violates row-level security policy for table "inspection_reviews"', 'DI10 an unknown inspection id gives the same policy error as an id in another tenant');
 reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
 select extensions.is(((select status||'/'||coalesce(current_stage,'-') from hse.inspections where id='e4000000-0000-0000-0000-000000000037')), 'returned/reviewer_1', 'DI8 the valid direct insert moved the inspection through the same trigger chain');
 -- BEGIN EMBEDDED 062 ROLLBACK

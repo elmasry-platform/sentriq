@@ -407,6 +407,7 @@ end $f$;
 revoke all on function api.inspection_resubmit(uuid, integer, text) from public, anon;
 grant execute on function api.inspection_resubmit(uuid, integer, text) to authenticated;
 
+-- This trigger is the single source of the review rules (reason 5+, flags, no self review). The RPC repeats the reason check only to fail early.
 -- Review rules live on the review row itself, so a direct INSERT cannot skip them: no self review (D10), a return needs a reason of
 -- 5+ code points, flags only on a return and only for known questions. Stage and status stay with the reviews_insert policy.
 create or replace function private.guard_inspection_review_rules() returns trigger
@@ -414,7 +415,11 @@ language plpgsql security definer set search_path = '' as $f$
 declare i hse.inspections; v_snap jsonb; v_q text;
 begin
   select * into i from hse.inspections where tenant_id = new.tenant_id and id = new.inspection_id;
-  if i.id is null then raise exception 'inspection_not_found' using errcode = '22023'; end if;
+  -- A missing inspection, or a caller with no membership in this tenant, raises nothing here: the reviews_insert policy rejects the row.
+  -- That keeps the error the same whether or not the id exists in another tenant.
+  if i.id is null then return new; end if;
+  if auth.uid() is not null and private.current_membership_id(new.tenant_id) is null then return new; end if;
+  -- auth.uid() is null only on the service or migration path: the self review check is skipped there (no signed-in reviewer).
   if auth.uid() is not null and i.inspector_membership_id = private.current_membership_id(new.tenant_id) then
     raise exception 'self_review_not_allowed' using errcode = '42501'; end if;
   if new.decision = 'returned' then
