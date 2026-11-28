@@ -44,10 +44,10 @@ begin
       if v_elem !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
          or not exists (select 1 from hse.evidence_files e where e.id = v_elem::uuid and e.tenant_id = p_tenant and e.inspection_id = p_id and e.linked_record_type in ('inspection', 'finding')
                           and e.superseded_by is null and e.status <> 'rejected' and e.scan_state <> 'infected') then
-        raise exception 'evidence_ref_invalid' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_invalid', r.q, v_elem))::text;
+        raise exception 'evidence_ref_invalid' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_invalid', r.q, left(v_elem, 64)))::text;
       end if;
       if v_elem = any (v_seen) then
-        raise exception 'evidence_ref_duplicate' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_duplicate', r.q, v_elem))::text;
+        raise exception 'evidence_ref_duplicate' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_duplicate', r.q, left(v_elem, 64)))::text;
       end if;
       v_seen := v_seen || v_elem;
     end loop;
