@@ -31,6 +31,13 @@ end $f$;
 grant execute on function extensions.s72(text) to authenticated;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 reset role; insert into core.sites(id,tenant_id,name,code) values ('e3000000-0000-0000-0000-0000000000a1','e1000000-0000-0000-0000-00000000000a','Site A','SA1');
+-- 075 fixture: one independent default reviewer (final_reviewer role, active, site access) so sending is allowed
+reset role; set local session_replication_role = replica;
+insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values ('e0000000-0000-0000-0000-0000000000f1','authenticated','authenticated','m-f1@example.test',now(),now(),now());
+insert into iam.memberships(id,tenant_id,user_id,member_role,email,status) values ('e2000000-0000-0000-0000-0000000000f1','e1000000-0000-0000-0000-00000000000a','e0000000-0000-0000-0000-0000000000f1','employee','m-f1@example.test','active');
+insert into iam.membership_roles(tenant_id,membership_id,role_id,granted_by) select 'e1000000-0000-0000-0000-00000000000a','e2000000-0000-0000-0000-0000000000f1',id,'e0000000-0000-0000-0000-000000000001' from iam.roles where role_key='final_reviewer' and tenant_id is null;
+insert into iam.site_access(tenant_id,membership_id,site_id,granted_by) values ('e1000000-0000-0000-0000-00000000000a','e2000000-0000-0000-0000-0000000000f1','e3000000-0000-0000-0000-0000000000a1','e0000000-0000-0000-0000-000000000001');
+set local session_replication_role = origin;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values ('e0000000-0000-0000-0000-000000000009','authenticated','authenticated','m-9@example.test',now(),now(),now()),('e0000000-0000-0000-0000-000000000010','authenticated','authenticated','m-10@example.test',now(),now(),now());
 insert into iam.memberships(id,tenant_id,user_id,member_role,email,status) values ('e2000000-0000-0000-0000-000000000009','e1000000-0000-0000-0000-00000000000a','e0000000-0000-0000-0000-000000000009','employee','m-9@example.test','active'),('e2000000-0000-0000-0000-000000000010','e1000000-0000-0000-0000-00000000000a','e0000000-0000-0000-0000-000000000010','employee','m-10@example.test','active');
 insert into iam.site_access(tenant_id,membership_id,site_id,granted_by) values ('e1000000-0000-0000-0000-00000000000a','e2000000-0000-0000-0000-000000000004','e3000000-0000-0000-0000-0000000000a1','e0000000-0000-0000-0000-000000000001'),('e1000000-0000-0000-0000-00000000000a','e2000000-0000-0000-0000-000000000009','e3000000-0000-0000-0000-0000000000a1','e0000000-0000-0000-0000-000000000001'),('e1000000-0000-0000-0000-00000000000a','e2000000-0000-0000-0000-000000000010','e3000000-0000-0000-0000-0000000000a1','e0000000-0000-0000-0000-000000000001');

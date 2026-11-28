@@ -1,6 +1,7 @@
 -- 061 (HSE M03): evaluator, sync log and api.inspection_sync. The test embeds the rollback and the migration
 -- (checked against the files by scripts/check_061_embed.sh). Needs 058, 059 and 060 applied. Rolled back at the end.
 begin;
+drop trigger if exists inspection_update_reviewer_075 on hse.inspections; -- 075 is a later migration; this test embeds an older state
 select extensions.plan(119);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
