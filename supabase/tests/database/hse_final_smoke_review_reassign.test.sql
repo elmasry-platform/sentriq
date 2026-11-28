@@ -1,7 +1,7 @@
 -- Final-stack smoke for review decide, resubmit and reassign (DRAFT). Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
 -- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
 begin;
-select extensions.plan(49);
+select extensions.plan(53);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -140,5 +140,16 @@ select extensions.is((extensions.x($q$select api.inspection_reassign('e4000000-0
 select extensions.is(((select string_agg(proname||':'||has_function_privilege('authenticated',oid,'execute')||'/'||has_function_privilege('anon',oid,'execute'),',' order by proname) from pg_proc where pronamespace='api'::regnamespace and proname in ('inspection_review_decide','inspection_resubmit','inspection_reassign'))),'inspection_reassign:true/false,inspection_resubmit:true/false,inspection_review_decide:true/false','A16 grants: anon no, authenticated yes for the three functions');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.x($q$select api.inspection_reassign('e4000000-0000-0000-0000-000000000982',(select revision from hse.inspections where id='e4000000-0000-0000-0000-000000000982'),'e2000000-0000-0000-0000-000000000004')::text$q$)),'ERR/22023/inspector_no_site_access/H:','A17 reassign to an employee that has site access and the create key');
+reset role; set local session_replication_role = replica;
+update hse.inspections set status='approved', current_stage=null where id='e4000000-0000-0000-0000-000000000981';
+set local session_replication_role = origin;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.inspection_reassign('e4000000-0000-0000-0000-000000000981',(select revision from hse.inspections where id='e4000000-0000-0000-0000-000000000981'),'e2000000-0000-0000-0000-000000000008')::text$q$)),'ERR/23514/approved inspection is immutable/H:','A18 reassign of an approved inspection is refused as immutable');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$with u as (update hse.inspections set title = 'changed' where id='e4000000-0000-0000-0000-000000000981' returning 1) select count(*)::text from u$q$)),'ERR/23514/approved inspection is immutable/H:','A19 a manager cannot edit an approved inspection directly (guard)');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$with u as (update hse.inspections set title = 'changed' where id='e4000000-0000-0000-0000-000000000981' returning 1) select count(*)::text from u$q$)),'ERR/23514/approved inspection is immutable/H:','A20 the inspector cannot edit an approved inspection directly (guard)');
+reset role;
+select extensions.is(((select title from hse.inspections where id='e4000000-0000-0000-0000-000000000981')),'J','A21 the approved inspection title is unchanged');
 select * from extensions.finish();
 rollback;
