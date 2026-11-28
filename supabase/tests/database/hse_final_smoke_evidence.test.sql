@@ -1,7 +1,7 @@
--- Final-stack smoke for the evidence api functions (DRAFT). Storage is a stub here, so the confirm success path is NOT RUN. Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
--- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
+-- Final-stack smoke for the api evidence functions (DRAFT). Storage is a stub here, so the confirm success path, the storage object checks and the supersede step at confirm are NOT RUN. Runs on a DB with 058..072 (073 optional) applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them. Rolled back at the end.
+-- Fixtures that are set by a test-only replica update (confirmed, approved, expired or infected rows) prove the gate that reads that state, not the path that leads into it.
 begin;
-select extensions.plan(64);
+select extensions.plan(69);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -182,5 +182,24 @@ update hse.evidence_files set created_at = now() - interval '30 days' where id=c
 set local session_replication_role = origin;
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.x($q$select api.evidence_confirm('e1000000-0000-0000-0000-00000000000a',current_setting('ev.d')::uuid,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')::text$q$)),'ERR/22023/evidence_pending_expired/H:','C11 an expired pending record cannot be confirmed');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.evidence_create_intent('e1000000-0000-0000-0000-00000000000a','inspection','e4000000-0000-0000-0000-000000000980','a.jpg','image/jpeg',1000,null,current_setting('ev.a')::uuid,'e7000000-0000-0000-0000-000000000012')::jsonb->>'status'$q$)),'ok:pending','E17 positive control: an intent that supersedes a confirmed record');
+reset role;
+select set_config('ev.e',(select id::text from hse.evidence_files where client_request_id='e7000000-0000-0000-0000-000000000012'),true);
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.evidence_create_intent('e1000000-0000-0000-0000-00000000000a','inspection','e4000000-0000-0000-0000-000000000980','a.jpg','image/jpeg',1000,null,current_setting('ev.d')::uuid,'e7000000-0000-0000-0000-000000000013')::jsonb->>'status'$q$)),'ERR/22023/evidence_supersede_invalid/H:','E18 superseding a pending record is refused');
+reset role; set local session_replication_role = replica;
+update hse.evidence_files set superseded_by = current_setting('ev.e')::uuid where id=current_setting('ev.a')::uuid;
+set local session_replication_role = origin;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.evidence_create_intent('e1000000-0000-0000-0000-00000000000a','inspection','e4000000-0000-0000-0000-000000000980','a.jpg','image/jpeg',1000,null,current_setting('ev.a')::uuid,'e7000000-0000-0000-0000-000000000014')::jsonb->>'status'$q$)),'ERR/22023/evidence_supersede_invalid/H:','E19 superseding a record that is already superseded is refused');
+select extensions.is((extensions.x($q$select api.evidence_create_intent('e1000000-0000-0000-0000-00000000000a','inspection','e4000000-0000-0000-0000-000000000980','a.jpg','image/jpeg',1000,null,null,'e7000000-0000-0000-0000-000000000015')::jsonb->>'status'$q$)),'ok:pending','E20 fifth intent (will be infected while pending)');
+reset role;
+select set_config('ev.f',(select id::text from hse.evidence_files where client_request_id='e7000000-0000-0000-0000-000000000015'),true);
+reset role; set local session_replication_role = replica;
+update hse.evidence_files set scan_state='infected' where id=current_setting('ev.f')::uuid;
+set local session_replication_role = origin;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.evidence_confirm('e1000000-0000-0000-0000-00000000000a',current_setting('ev.f')::uuid,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')::text$q$)),'ERR/22023/evidence_infected/H:','C12 a pending record marked infected cannot be confirmed');
 select * from extensions.finish();
 rollback;

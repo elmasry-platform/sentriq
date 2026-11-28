@@ -1,5 +1,5 @@
--- Final-stack smoke for review decide, resubmit and reassign (DRAFT). Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
--- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
+-- Final-stack smoke for api.inspection_review_decide, inspection_resubmit and inspection_reassign (DRAFT). Runs on a DB with 058..072 (073 optional) applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them. Rolled back at the end.
+-- Fixtures that are set by a test-only replica update (confirmed, approved, expired or infected rows) prove the gate that reads that state, not the path that leads into it.
 begin;
 select extensions.plan(53);
 grant usage on schema extensions to anon, authenticated, service_role;
