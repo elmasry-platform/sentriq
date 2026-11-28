@@ -144,7 +144,7 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250070_hse_review_views.sql'
+$expectedLatestMigration = '202611250071_hse_single_approver_message.sql'
 if ($migrations[-1].Name -ne $expectedLatestMigration) {
   throw 'The forward remediation migration is not the latest migration timestamp.'
 }
@@ -413,6 +413,21 @@ foreach ($pair in $pairs070) {
   if ($blocks070.Count -lt 1) { throw "No embedded 070 $($pair.Name) block found in hse_review_views_070.test.sql." }
   foreach ($blk in $blocks070) {
     if ($blk.Groups[1].Value -ne $want070) { throw "DRIFT: an embedded 070 $($pair.Name) copy in hse_review_views_070.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 071 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t071 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_review_views_071.test.sql')) -replace "`r`n", "`n")
+$pairs071 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250071_hse_review_views.sql'; Begin = '-- BEGIN EMBEDDED 071'; End = '-- END EMBEDDED 071' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250071_hse_review_views.rollback.sql'; Begin = '-- BEGIN EMBEDDED 071 ROLLBACK'; End = '-- END EMBEDDED 071 ROLLBACK' }
+)
+foreach ($pair in $pairs071) {
+  $want071 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx071 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks071 = [regex]::Matches($t071, $rx071)
+  if ($blocks071.Count -lt 1) { throw "No embedded 071 $($pair.Name) block found in hse_review_views_071.test.sql." }
+  foreach ($blk in $blocks071) {
+    if ($blk.Groups[1].Value -ne $want071) { throw "DRIFT: an embedded 071 $($pair.Name) copy in hse_review_views_071.test.sql differs from $($pair.File)." }
   }
 }
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
