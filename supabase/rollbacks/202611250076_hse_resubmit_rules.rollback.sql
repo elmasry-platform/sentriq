@@ -65,6 +65,6 @@ drop function if exists private.inspection_state_snapshot(uuid, uuid);
 drop trigger if exists inspection_update_evidence_refs_076 on hse.inspections;
 drop function if exists private.guard_inspection_evidence_refs();
 drop function if exists private.inspection_evidence_refs_check(uuid, uuid, uuid, jsonb);
-drop function if exists private.inspection_cmp_answers(jsonb, text[]);
-drop function if exists private.inspection_cmp_value(jsonb, text[]);
+drop function if exists private.inspection_cmp_answers(jsonb, text[], jsonb);
+drop function if exists private.inspection_cmp_value(jsonb, text[], jsonb);
 drop function if exists private.inspection_cmp_text(text);

@@ -14,17 +14,18 @@ create or replace function private.inspection_cmp_text(p_t text) returns text la
   select case when p_t is null then null else
     regexp_replace(translate(normalize(p_t, NFC), U&'\0660\0661\0662\0663\0664\0665\0666\0667\0668\0669\06F0\06F1\06F2\06F3\06F4\06F5\06F6\06F7\06F8\06F9', '01234567890123456789'), '^\s+|\s+$', '', 'g') end
 $f$;
-create or replace function private.inspection_cmp_value(p_v jsonb, p_drop text[] default '{}') returns jsonb language sql immutable set search_path = '' as $f$
+create or replace function private.inspection_cmp_value(p_v jsonb, p_drop text[] default '{}', p_map jsonb default '{}'::jsonb) returns jsonb language sql immutable set search_path = '' as $f$
   select case jsonb_typeof(p_v)
-    when 'string' then to_jsonb(private.inspection_cmp_text(p_v #>> '{}'))
-    when 'array' then (select coalesce(jsonb_agg(private.inspection_cmp_value(e, p_drop) order by private.inspection_cmp_value(e, p_drop)::text), '[]'::jsonb)
+    when 'string' then case when p_map ? (p_v #>> '{}') then p_map -> (p_v #>> '{}') else to_jsonb(private.inspection_cmp_text(p_v #>> '{}')) end
+    when 'array' then (select coalesce(jsonb_agg(private.inspection_cmp_value(e, p_drop, p_map) order by private.inspection_cmp_value(e, p_drop, p_map)::text), '[]'::jsonb)
                          from jsonb_array_elements(p_v) e where not (jsonb_typeof(e) = 'string' and (e #>> '{}') = any (p_drop)))
     else p_v end
 $f$;
--- p_drop: evidence ids that do not count yet (pending, not clean, superseded, rejected). They are left out of both sides of the comparison, so a pending id neither counts nor blocks.
-create or replace function private.inspection_cmp_answers(p_answers jsonb, p_drop text[] default '{}') returns jsonb language sql immutable set search_path = '' as $f$
+-- p_drop: evidence ids that do not count yet (pending, infected, rejected). They are left out of both sides of the comparison, so a pending id neither counts nor blocks.
+-- p_map: evidence id -> sha256 of confirmed clean files. An id in an answer array is compared by its file content, so the same bytes under a new id are not a change.
+create or replace function private.inspection_cmp_answers(p_answers jsonb, p_drop text[] default '{}', p_map jsonb default '{}'::jsonb) returns jsonb language sql immutable set search_path = '' as $f$
   select coalesce(jsonb_object_agg(s.k, s.v), '{}'::jsonb)
-    from (select a->>'questionId' as k, private.inspection_cmp_value(a->'value', p_drop) as v from jsonb_array_elements(coalesce(p_answers, '[]'::jsonb)) a) s
+    from (select a->>'questionId' as k, private.inspection_cmp_value(a->'value', p_drop, p_map) as v from jsonb_array_elements(coalesce(p_answers, '[]'::jsonb)) a) s
    where not private.form_is_empty(s.v)
 $f$;
 -- Which question a file belongs to: (1) the finding it is linked to (that finding's question), else (2) the photo/file question whose answer array holds the evidence id, else (3) inspection-level (unflagged).
@@ -39,7 +40,7 @@ begin
     for v_elem in select e #>> '{}' from jsonb_array_elements(r.v) e where jsonb_typeof(e) = 'string' loop
       if v_elem !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
          or not exists (select 1 from hse.evidence_files e where e.id = v_elem::uuid and e.tenant_id = p_tenant and e.inspection_id = p_id and e.linked_record_type in ('inspection', 'finding')
-                          and e.superseded_by is null and e.status <> 'rejected') then
+                          and e.superseded_by is null and e.status <> 'rejected' and e.scan_state <> 'infected') then
         raise exception 'evidence_ref_invalid' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_invalid', r.q))::text;
       end if;
       if v_elem = any (v_seen) then
@@ -72,7 +73,7 @@ create or replace function private.inspection_plan(p_old hse.inspections, p_new_
 returns jsonb language plpgsql stable security definer set search_path = '' as $f$
 declare
   v_snap jsonb; v_chain text[]; v_kept jsonb; v_prev jsonb; v_changed text[]; v_flags text[]; v_entry text; v_crit boolean;
-  v_resume boolean; n1 jsonb; n2 jsonb; v_insp_user uuid; v_base jsonb; v_cur jsonb; v_fq text[] := '{}'; v_gen boolean := false; v_all text[]; v_flag_changed text[]; v_unflag boolean; v_unchanged text[]; v_unc text[];
+  v_resume boolean; n1 jsonb; n2 jsonb; v_insp_user uuid; v_base jsonb; v_cur jsonb; v_fq text[] := '{}'; v_gen boolean := false; v_all text[]; v_flag_changed text[]; v_unflag boolean; v_unchanged text[]; v_unc text[]; v_map jsonb;
 begin
   if p_old.status in ('draft', 'returned') and exists (select 1 from hse.inspections x where x.id = p_old.id) then -- update route only: the insert guard also calls the plan for a row that does not exist yet (075 never blocked inserts)
     select m.user_id into v_insp_user from iam.memberships m where m.id = p_old.inspector_membership_id and m.tenant_id = p_old.tenant_id;
@@ -94,8 +95,10 @@ begin
   select (h.answers_snapshot) into v_prev from hse.inspection_history h
    where h.tenant_id = p_old.tenant_id and h.inspection_id = p_old.id and h.event in ('submitted', 'resubmitted') order by h.revision desc, h.created_at desc, h.id desc limit 1;
   select coalesce(array_agg(e.id::text), '{}') into v_unc from hse.evidence_files e where e.tenant_id = p_old.tenant_id and e.inspection_id = p_old.id
-     and not (e.status = 'confirmed' and e.scan_state <> 'infected' and e.superseded_by is null and e.sha256 is not null);
-  n1 := private.inspection_cmp_answers(coalesce(v_prev, '[]'::jsonb), v_unc); n2 := private.inspection_cmp_answers(v_kept, v_unc);
+     and not (e.status = 'confirmed' and e.scan_state <> 'infected' and e.sha256 is not null);
+  select coalesce(jsonb_object_agg(e.id::text, to_jsonb('sha:' || e.sha256)), '{}'::jsonb) into v_map from hse.evidence_files e where e.tenant_id = p_old.tenant_id and e.inspection_id = p_old.id
+     and e.status = 'confirmed' and e.scan_state <> 'infected' and e.sha256 is not null;
+  n1 := private.inspection_cmp_answers(coalesce(v_prev, '[]'::jsonb), v_unc, v_map); n2 := private.inspection_cmp_answers(v_kept, v_unc, v_map);
   select coalesce(array_agg(k order by k), '{}') into v_changed from (select k from jsonb_object_keys(n1) k union select k from jsonb_object_keys(n2) k) s
    where n1->k is distinct from n2->k;
   select coalesce(r.flagged_question_ids, '{}') into v_flags from hse.inspection_reviews r
@@ -113,7 +116,7 @@ begin
       union all
       select coalesce((select ff->>'q' from jsonb_array_elements(v_cur->'findings') ff where ff->>'id' = e->>'f' limit 1),
                        (select a->>'questionId' from jsonb_array_elements(coalesce(v_kept, '[]'::jsonb)) a where jsonb_typeof(a->'value') = 'array' and (a->'value') @> to_jsonb(e->>'id') limit 1))
-        from jsonb_array_elements(v_cur->'evidence') e where not ((v_base->'evidence') @> jsonb_build_array(e))) s;
+        from jsonb_array_elements(v_cur->'evidence') e where not ((v_base->'evidence') @> jsonb_build_array(e - 'id'))) s;
   end if;
   select coalesce(array_agg(distinct k order by k), '{}') into v_all from unnest(v_changed || v_fq) k;
   select coalesce(array_agg(k order by k), '{}') into v_flag_changed from unnest(v_all) k where k = any (v_flags);
