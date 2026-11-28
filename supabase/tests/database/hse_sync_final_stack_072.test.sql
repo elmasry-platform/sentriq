@@ -1,7 +1,7 @@
 -- Final-stack test for the sync op (072 DRAFT). Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
 -- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
 begin;
-select extensions.plan(44);
+select extensions.plan(45);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -120,6 +120,7 @@ select extensions.is((extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000
 select extensions.is((extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000000702","op":"findings","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000000907","expectedRevision":$j$||(select revision::text from hse.inspections where id='e4000000-0000-0000-0000-000000000907')||$j$,"findings":[{"id":"e6000000-0000-0000-0000-000000000907","questionId":"q8","title":"Wet floor","priority":"high"}]}]$j$))),'applied/','F2 finding on q8 while it is visible');
 select extensions.is((extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000000703","op":"answers","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000000907","expectedRevision":$j$||(select revision::text from hse.inspections where id='e4000000-0000-0000-0000-000000000907')||$j$,"answers":[{"questionId":"q3","value":9}]}]$j$))),'applied/','F3 answer q3=9 now hides q8');
 select extensions.is((extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000000704","op":"submit","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000000907","expectedRevision":$j$||(select revision::text from hse.inspections where id='e4000000-0000-0000-0000-000000000907')||$j$}]$j$))),'rejected/validation_failed','F4 submit without confirm is refused while q8 has a finding and is hidden');
+select extensions.is(((select (api.inspection_sync(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000000706","op":"submit","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000000907","expectedRevision":$j$||(select revision::text from hse.inspections where id='e4000000-0000-0000-0000-000000000907')||$j$}]$j$)::jsonb)->'results'->0->'errors')::text like '%finding_on_hidden_question%')),'true','F4b the refusal names finding_on_hidden_question');
 reset role;
 select extensions.is(((select status from hse.inspections where id='e4000000-0000-0000-0000-000000000907')),'draft','F5 the refused submit changed nothing');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
