@@ -1,7 +1,7 @@
 -- 068 (HSE M05): evidence intake rules, scan state, hashes, immutability, supersede, download gate.
 -- Embeds the rollback and the migration (checked by scripts/check_068_embed.sh). Needs 062 to 067 applied. Rolled back at the end.
 begin;
-select extensions.plan(228);
+select extensions.plan(229);
 grant usage on schema extensions to anon, authenticated, service_role;
 -- Local stub storage has only owner; real Supabase has metadata. Harmless no-op on real Supabase.
 -- Local stub only: real Supabase storage already has metadata and owner_id (and its tables are not owned by postgres).
@@ -551,6 +551,7 @@ reset role;
 select extensions.is(((select file_name from hse.evidence_files where id=current_setting('t.n1', true)::uuid)),'report.pdf','N1 path, zero-width character, trailing dots and spaces are removed');
 select extensions.is(((select status||'/'||scan_state from hse.evidence_files where id=current_setting('t.n1', true)::uuid)),'pending/not_scanned','N2 a new record is pending and not scanned');
 select extensions.ok(((select storage_key ~ '^9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/[0-9a-f-]{36}_report\.pdf$' from hse.evidence_files where id=current_setting('t.n1', true)::uuid)),'N3 storage key is tenant/site/id_name');
+select extensions.ok(((select storage_key ~ '^[^/]+/[^/]+/[^/]+$' from hse.evidence_files where id=current_setting('t.n1', true)::uuid)),'N3b the key of a hostile name (slashes, backslash) is still three parts, the shape the 082 storage policy requires');
 select extensions.ok(((select original_name like '%evil%' from hse.evidence_files where id=current_setting('t.n1', true)::uuid)),'N4 the raw name is kept as original_name');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$select set_config('t.n2',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','a.pdf::$DATA','application/pdf',100))->>'evidenceId'),true)$$,'setup n2: the intent is accepted');
