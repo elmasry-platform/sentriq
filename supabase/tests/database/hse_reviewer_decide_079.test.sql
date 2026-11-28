@@ -1,7 +1,7 @@
 -- 079 (DRAFT): reviewer decide as definer, non-admin reviewers. Runs on a DB with 058..079 applied in order. No embedded migration. Rolled back at the end.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(48);
+select extensions.plan(50);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -163,6 +163,9 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((extensions.x($q$select api.inspection_review_decide('e4000000-0000-0000-0000-000000007503',(select revision from hse.inspections where id='e4000000-0000-0000-0000-000000007503'),'approved','null',null)::text$q$)),'ERR/22023/inspection_not_found/H:','H44 a superadmin of another company gets inspection_not_found');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select left(extensions.x($q$select api.inspection_review_decide('e4000000-0000-0000-0000-000000007503',(select revision from hse.inspections where id='e4000000-0000-0000-0000-000000007503'),'approved','null',null)::text$q$),3)),'ok:','H45 an uninvolved superadmin still decides (as today)');
+reset role;
+select extensions.is((select count(distinct revision)::int from hse.inspection_reviews where inspection_id='e4000000-0000-0000-0000-000000007501'),3,'H46 every stage move bumped the revision (three decisions, three different revisions; the 062 guard forces +1, read from code)');
+select extensions.is((select (select revision from hse.inspections where id='e4000000-0000-0000-0000-000000007501') - (select min(revision) from hse.inspection_reviews where inspection_id='e4000000-0000-0000-0000-000000007501') >= 3),true,'H47 final revision is at least 3 above the first review revision');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select * from extensions.finish();
 rollback;
