@@ -3,7 +3,7 @@
 begin;
 drop trigger if exists inspection_update_reviewer_075 on hse.inspections; -- 075 is a later migration; this test embeds an older state
 create or replace function private.has_default_reviewer(p_tenant_id uuid, p_site_id uuid, p_inspection_id uuid, p_exclude_users uuid[] default '{}') returns boolean language sql as $s$ select true $s$; -- 075/076 are later migrations; this test embeds an older state
-select extensions.plan(42);
+select extensions.plan(47);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -45,12 +45,16 @@ grant select on api.v_findings, api.v_inspection_reviews to authenticated;
 $r70$; end if; end $u70$;
 -- END 070 UNDO
 -- BEGIN EMBEDDED 067 ROLLBACK
--- Rollback of 067. Restores the 061 sync functions. Findings sync log rows are deleted and photo_refs is dropped (that data is lost).
+-- Rollback of 067. Restores api.inspection_sync and sync_log to the 061 text and sync_apply_op to the 062 text. Findings sync log rows are deleted and photo_refs is dropped (that data is lost).
 -- After this rollback deviceNowAtSend is hashed again with the op (a retry with a new value gets payload_mismatch, the old conflict returns),
 -- and a findings op that was retried around the rollback may have moved the revision twice.
+-- Restores the 062 text of private.sync_apply_op (062 returned/submit paths, no findings op), not the 061 text. Rollback order: 072 first, then 067.
 delete from hse.sync_operations where op_type = 'findings';
-create or replace function private.sync_apply_op(p_op jsonb) returns jsonb
-language plpgsql security invoker set search_path = '' as $f$
+CREATE OR REPLACE FUNCTION private.sync_apply_op(p_op jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
 declare
   v_tenant uuid := (p_op->>'tenantId')::uuid; v_type text := p_op->>'op'; v_ins uuid := (p_op->>'inspectionId')::uuid;
   i hse.inspections; t hse.form_templates; v hse.form_versions; v_def jsonb; v_ev jsonb; v_merged jsonb; v_a jsonb;
@@ -77,8 +81,7 @@ begin
   -- only the assigned inspector uses sync; a tenant manager does not (decision pending Mohamed)
   if i.inspector_membership_id <> v_me then raise exception 'assignment_revoked' using errcode = 'SY001'; end if;
   if not private.can_access_hse(v_tenant, 'hse.inspections.create', i.site_id, true) then raise exception 'site_access_lost' using errcode = 'SY001'; end if;
-  if i.status <> 'draft' then
-    raise exception '%', case when i.status = 'returned' then 'inspection_returned' else 'inspection_already_submitted' end using errcode = 'SY001'; end if;
+  if i.status not in ('draft', 'returned') then raise exception 'inspection_already_submitted' using errcode = 'SY001'; end if;
   if jsonb_typeof(p_op->'expectedRevision') is distinct from 'number' then
     raise exception 'validation_failed' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('expected_revision_required'))::text; end if;
   if (p_op->>'expectedRevision')::int <> i.revision then raise exception 'revision_conflict' using errcode = 'SY001'; end if;
@@ -95,25 +98,11 @@ begin
     update hse.inspections set answers = v_merged, revision = revision + 1 where tenant_id = v_tenant and id = v_ins returning revision into v_rev;
     return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'hidden', v_ev->'dropped');
   elsif v_type = 'submit' then
-    select * into t from hse.form_templates where tenant_id = v_tenant and id = i.template_id;
-    if t.status in ('retired', 'archived') and not private.inspection_finish_on_retired_allowed() then raise exception 'template_version_retired_or_missing' using errcode = 'SY001'; end if;
-    v_ev := private.inspection_evaluate(v_def, i.answers, true);
-    if jsonb_array_length(v_ev->'errors') > 0 then raise exception 'validation_failed' using errcode = 'SY001', detail = (v_ev->'errors')::text; end if;
-    select coalesce(array_agg(x), '{}') into v_conf from jsonb_array_elements_text(coalesce(p_op->'confirmHiddenQuestionIds', '[]'::jsonb)) x;
-    v_fq := private.sync_finding_questions(v_tenant, v_ins);
-    for d in select * from jsonb_array_elements(v_ev->'dropped') loop
-      if d->>'questionId' = any (v_fq) and not (d->>'questionId' = any (v_conf)) then
-        v_block := v_block || private.form_err('finding_on_hidden_question', d->>'questionId');
-      end if;
-    end loop;
-    if jsonb_array_length(v_block) > 0 then raise exception 'validation_failed' using errcode = 'SY001', detail = v_block::text; end if;
-    update hse.inspections set answers = v_ev->'kept', status = 'submitted', current_stage = 'reviewer_1', submitted_at = now(), revision = revision + 1 where tenant_id = v_tenant and id = v_ins returning revision into v_rev;
-    perform private.sync_save_evaluation(v_tenant, v_ins, v_rev, v_ev->'dropped',
-      coalesce((select array_agg(x->>'questionId') from jsonb_array_elements(v_ev->'dropped') x where x->>'questionId' = any (v_fq)), '{}'), v_ev->'score');
-    return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'dropped', v_ev->'dropped');
+    return private.inspection_submit_apply(v_tenant, v_ins, p_op->>'reply',
+      coalesce((select array_agg(x) from jsonb_array_elements_text(coalesce(p_op->'confirmHiddenQuestionIds', '[]'::jsonb)) x), '{}'));
   end if;
   raise exception 'op_not_supported' using errcode = 'SY001';
-end $f$;
+end $function$;
 revoke all on function private.sync_apply_op(jsonb) from public, anon, authenticated;
 grant execute on function private.sync_apply_op(jsonb) to authenticated;
 create or replace function api.inspection_sync(p_ops jsonb) returns jsonb
@@ -528,13 +517,18 @@ select extensions.is(((select (device_now_at_send is null and device_clock_skew_
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is(((api.inspection_sync(($j$[{"clientOpId": "e5000000-0000-0000-0000-000000000137", "op": "answers", "tenantId": "e1000000-0000-0000-0000-00000000000a", "inspectionId": "e4000000-0000-0000-0000-000000000053", "expectedRevision": 4, "answers": [{"questionId": "q3", "value": 3}], "deviceNowAtSend": 12345}]$j$)::jsonb)->'results'->0->>'status')), 'applied', 'DV12 a non text deviceNowAtSend never blocks the op');
 reset role; select set_config('request.jwt.claim.sub','',true); select set_config('request.jwt.claims','',true);
+select extensions.ok((select count(*) from hse.sync_operations where op_type = 'findings') > 0, 'R0 control: findings sync log rows exist before the rollback');
 -- BEGIN EMBEDDED 067 ROLLBACK
--- Rollback of 067. Restores the 061 sync functions. Findings sync log rows are deleted and photo_refs is dropped (that data is lost).
+-- Rollback of 067. Restores api.inspection_sync and sync_log to the 061 text and sync_apply_op to the 062 text. Findings sync log rows are deleted and photo_refs is dropped (that data is lost).
 -- After this rollback deviceNowAtSend is hashed again with the op (a retry with a new value gets payload_mismatch, the old conflict returns),
 -- and a findings op that was retried around the rollback may have moved the revision twice.
+-- Restores the 062 text of private.sync_apply_op (062 returned/submit paths, no findings op), not the 061 text. Rollback order: 072 first, then 067.
 delete from hse.sync_operations where op_type = 'findings';
-create or replace function private.sync_apply_op(p_op jsonb) returns jsonb
-language plpgsql security invoker set search_path = '' as $f$
+CREATE OR REPLACE FUNCTION private.sync_apply_op(p_op jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
 declare
   v_tenant uuid := (p_op->>'tenantId')::uuid; v_type text := p_op->>'op'; v_ins uuid := (p_op->>'inspectionId')::uuid;
   i hse.inspections; t hse.form_templates; v hse.form_versions; v_def jsonb; v_ev jsonb; v_merged jsonb; v_a jsonb;
@@ -561,8 +555,7 @@ begin
   -- only the assigned inspector uses sync; a tenant manager does not (decision pending Mohamed)
   if i.inspector_membership_id <> v_me then raise exception 'assignment_revoked' using errcode = 'SY001'; end if;
   if not private.can_access_hse(v_tenant, 'hse.inspections.create', i.site_id, true) then raise exception 'site_access_lost' using errcode = 'SY001'; end if;
-  if i.status <> 'draft' then
-    raise exception '%', case when i.status = 'returned' then 'inspection_returned' else 'inspection_already_submitted' end using errcode = 'SY001'; end if;
+  if i.status not in ('draft', 'returned') then raise exception 'inspection_already_submitted' using errcode = 'SY001'; end if;
   if jsonb_typeof(p_op->'expectedRevision') is distinct from 'number' then
     raise exception 'validation_failed' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('expected_revision_required'))::text; end if;
   if (p_op->>'expectedRevision')::int <> i.revision then raise exception 'revision_conflict' using errcode = 'SY001'; end if;
@@ -579,25 +572,11 @@ begin
     update hse.inspections set answers = v_merged, revision = revision + 1 where tenant_id = v_tenant and id = v_ins returning revision into v_rev;
     return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'hidden', v_ev->'dropped');
   elsif v_type = 'submit' then
-    select * into t from hse.form_templates where tenant_id = v_tenant and id = i.template_id;
-    if t.status in ('retired', 'archived') and not private.inspection_finish_on_retired_allowed() then raise exception 'template_version_retired_or_missing' using errcode = 'SY001'; end if;
-    v_ev := private.inspection_evaluate(v_def, i.answers, true);
-    if jsonb_array_length(v_ev->'errors') > 0 then raise exception 'validation_failed' using errcode = 'SY001', detail = (v_ev->'errors')::text; end if;
-    select coalesce(array_agg(x), '{}') into v_conf from jsonb_array_elements_text(coalesce(p_op->'confirmHiddenQuestionIds', '[]'::jsonb)) x;
-    v_fq := private.sync_finding_questions(v_tenant, v_ins);
-    for d in select * from jsonb_array_elements(v_ev->'dropped') loop
-      if d->>'questionId' = any (v_fq) and not (d->>'questionId' = any (v_conf)) then
-        v_block := v_block || private.form_err('finding_on_hidden_question', d->>'questionId');
-      end if;
-    end loop;
-    if jsonb_array_length(v_block) > 0 then raise exception 'validation_failed' using errcode = 'SY001', detail = v_block::text; end if;
-    update hse.inspections set answers = v_ev->'kept', status = 'submitted', current_stage = 'reviewer_1', submitted_at = now(), revision = revision + 1 where tenant_id = v_tenant and id = v_ins returning revision into v_rev;
-    perform private.sync_save_evaluation(v_tenant, v_ins, v_rev, v_ev->'dropped',
-      coalesce((select array_agg(x->>'questionId') from jsonb_array_elements(v_ev->'dropped') x where x->>'questionId' = any (v_fq)), '{}'), v_ev->'score');
-    return jsonb_build_object('inspectionId', v_ins, 'revision', v_rev, 'dropped', v_ev->'dropped');
+    return private.inspection_submit_apply(v_tenant, v_ins, p_op->>'reply',
+      coalesce((select array_agg(x) from jsonb_array_elements_text(coalesce(p_op->'confirmHiddenQuestionIds', '[]'::jsonb)) x), '{}'));
   end if;
   raise exception 'op_not_supported' using errcode = 'SY001';
-end $f$;
+end $function$;
 revoke all on function private.sync_apply_op(jsonb) from public, anon, authenticated;
 grant execute on function private.sync_apply_op(jsonb) to authenticated;
 create or replace function api.inspection_sync(p_ops jsonb) returns jsonb
@@ -683,5 +662,9 @@ select extensions.is(((select count(*)::int from information_schema.columns wher
 select extensions.is((to_regprocedure('private.sync_apply_findings(uuid,uuid,jsonb,jsonb,text[],jsonb)') is null), true, 'R2 rollback drops the findings writer');
 select extensions.is(((select count(*)::int from information_schema.columns where table_schema='hse' and table_name='sync_operations' and column_name like 'device%')), 0, 'R3 rollback drops the device columns');
 select extensions.is((to_regprocedure('private.sync_log(uuid,uuid,text,uuid,text,jsonb)') is not null), true, 'R4 rollback restores the 061 sync_log');
+select extensions.is((select count(*)::int from hse.sync_operations where op_type = 'findings'), 0, 'R5 rollback removes the findings sync log rows');
+select extensions.is((select md5(pg_get_functiondef('private.sync_apply_op(jsonb)'::regprocedure))), '409d79af1bb41852ea56b089532ce3ba', 'R6 sync_apply_op is back to the 062 text (body md5 measured on a database with 060 to 064 applied, before 067)');
+select extensions.is((select md5(pg_get_functiondef('api.inspection_sync(jsonb)'::regprocedure))), '2b43f74399eb39377b0b84b06a95b713', 'R7 api.inspection_sync is back to the 061 text (same measurement)');
+select extensions.is((select md5(pg_get_functiondef('private.sync_log(uuid,uuid,text,uuid,text,jsonb)'::regprocedure))), '42ee80c7027ef66631ac8ae5a81d36bf', 'R8 private.sync_log is back to the 061 text (same measurement)');
 select * from extensions.finish();
 rollback;
