@@ -6,6 +6,7 @@
 set -u
 MODE=${1:?dump|compare}; DB=${2:?database}; GOLD=${3:-supabase/golden/final_catalog.golden.txt}
 dump() {
+if [ "${REQUIRE_READONLY:-0}" = 1 ]; then [ "$(psql -X -At -d "$DB" -c "show default_transaction_read_only")" = on ] || { echo "ABORT: session is not read-only" >&2; exit 3; }; fi
 q() { psql -X -At -F '|' -d "$DB" -c "$1"; }
 echo "## policies: schema.table|policy|cmd|roles|md5(qual)|md5(with_check)"
 q "select schemaname||'.'||tablename,policyname,cmd,array_to_string(roles,','),md5(coalesce(qual,'')),md5(coalesce(with_check,'')) from pg_policies where schemaname in ('hse','api','core','iam','audit') order by 1,2"
@@ -23,5 +24,5 @@ q "select 'iam.role_permissions',count(*),md5(coalesce(string_agg(concat_ws('~',
 }
 case $MODE in
  dump) dump ;;
- compare) dump > /tmp/golden_now.$$ ; if diff -u "$GOLD" /tmp/golden_now.$$ > /tmp/golden_diff.$$; then echo "golden: 0 differences"; rm -f /tmp/golden_now.$$ /tmp/golden_diff.$$; else echo "golden: DIFFERENCES"; cut -c1-220 /tmp/golden_diff.$$ | head -40; rm -f /tmp/golden_now.$$ /tmp/golden_diff.$$; exit 1; fi ;;
+ compare) dump > /tmp/golden_now.$$ || { echo "ABORT: dump failed or session not read-only; nothing compared"; exit 3; } ; if diff -u "$GOLD" /tmp/golden_now.$$ > /tmp/golden_diff.$$; then echo "golden: 0 differences"; rm -f /tmp/golden_now.$$ /tmp/golden_diff.$$; else echo "golden: DIFFERENCES"; cut -c1-220 /tmp/golden_diff.$$ | head -40; rm -f /tmp/golden_now.$$ /tmp/golden_diff.$$; exit 1; fi ;;
 esac
