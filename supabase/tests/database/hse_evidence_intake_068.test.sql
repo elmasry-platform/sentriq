@@ -1,7 +1,7 @@
 -- 068 (HSE M05): evidence intake rules, scan state, hashes, immutability, supersede, download gate.
 -- Embeds the rollback and the migration (checked by scripts/check_068_embed.sh). Needs 062 to 067 applied. Rolled back at the end.
 begin;
-select extensions.plan(226);
+select extensions.plan(228);
 grant usage on schema extensions to anon, authenticated, service_role;
 -- Local stub storage has only owner; real Supabase has metadata. Harmless no-op on real Supabase.
 -- Local stub only: real Supabase storage already has metadata and owner_id (and its tables are not owned by postgres).
@@ -272,6 +272,10 @@ begin
   -- always set here (null for an action or follow-up), so a caller cannot put a row on another inspection's quota
   new.inspection_id := v_ins;
   if v_ins is not null then
+    -- The inspection row is share-locked (FOR KEY SHARE): a delete of the inspection (a schedule cancel) waits for this insert and then sees the evidence,
+    -- and an insert after such a delete finds no row. Evidence has no foreign key to the inspection, so this lock is the only protection.
+    perform 1 from hse.inspections ins where ins.tenant_id = new.tenant_id and ins.id = v_ins for key share;
+    if not found then raise exception 'evidence_target_missing' using errcode = '22023'; end if;
     perform pg_advisory_xact_lock(hashtextextended('evidence:' || v_ins::text, 0));
     select count(*), coalesce(sum(e.size_bytes), 0) into v_cnt, v_bytes from hse.evidence_files e
      where e.tenant_id = new.tenant_id and e.inspection_id = v_ins and e.superseded_by is null and e.id is distinct from new.supersedes
@@ -892,6 +896,9 @@ update iam.membership_roles set revoked_at=now(), revoked_by='00000000-0000-0000
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c5',true); set local role authenticated;
 select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.v1', true)::uuid,'2222222222222222222222222222222222222222222222222222222222222222') $$,'42501','insufficient_privilege','V1 the uploader lost the upload permission: confirm is refused');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a2','v2.png','image/png',10) $$,'42501','insufficient_privilege','V2 and a new intent is refused too');
+reset role;
+select extensions.throws_ok($$ insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','inspection','96000000-0000-0000-0000-0000000000ee','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/gone.png','gone.png','image/png',10,'00000000-0000-0000-0000-0000000009c2') $$,'22023','evidence_target_missing','K1 evidence for an inspection that does not exist is refused (no orphan row)');
+select extensions.ok(((select pg_get_functiondef('private.evidence_intake_rules()'::regprocedure) ~* 'from hse.inspections ins where ins.tenant_id = new.tenant_id and ins.id = v_ins for key share')),'K2 the intake share-locks the inspection row, so a delete of the inspection (schedule cancel) waits for an evidence insert and sees it (the 2-session proof is a manual run, see the report)');
 reset role;
 -- BEGIN EMBEDDED 068 ROLLBACK
 -- Rollback of 068. Restores the 046 api.confirm_evidence (no hash, no scan check) and the 056 bucket limits, drops the new functions, triggers and columns.

@@ -29,3 +29,6 @@ Unscanned files: confirm and download are refused. One switch, private.evidence_
 | evidence_supersede_invalid | 22023 | Only a confirmed, not yet superseded record of the same link can be replaced |
 | evidence_is_final, evidence_report_fields_are_set_by_the_service | 42501 | Direct update refused |
 The message is the machine code. All use 22023 except the 42501 ones.
+
+## Inspection lock (068, REVIEW 200)
+The evidence intake takes FOR KEY SHARE on the inspection row and raises `evidence_target_missing` (22023) if the row is gone. Evidence has no foreign key to the inspection, so this lock makes a schedule cancel (which deletes an untouched draft) wait for an evidence insert, then see it and keep the draft.

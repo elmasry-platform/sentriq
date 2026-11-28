@@ -123,6 +123,10 @@ begin
   -- always set here (null for an action or follow-up), so a caller cannot put a row on another inspection's quota
   new.inspection_id := v_ins;
   if v_ins is not null then
+    -- The inspection row is share-locked (FOR KEY SHARE): a delete of the inspection (a schedule cancel) waits for this insert and then sees the evidence,
+    -- and an insert after such a delete finds no row. Evidence has no foreign key to the inspection, so this lock is the only protection.
+    perform 1 from hse.inspections ins where ins.tenant_id = new.tenant_id and ins.id = v_ins for key share;
+    if not found then raise exception 'evidence_target_missing' using errcode = '22023'; end if;
     perform pg_advisory_xact_lock(hashtextextended('evidence:' || v_ins::text, 0));
     select count(*), coalesce(sum(e.size_bytes), 0) into v_cnt, v_bytes from hse.evidence_files e
      where e.tenant_id = new.tenant_id and e.inspection_id = v_ins and e.superseded_by is null and e.id is distinct from new.supersedes
