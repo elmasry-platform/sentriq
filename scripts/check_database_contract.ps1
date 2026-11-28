@@ -400,6 +400,13 @@ foreach ($pair in $pairs069) {
     if ($blk.Groups[1].Value -ne $want069) { throw "DRIFT: an embedded 069 $($pair.Name) copy in hse_scheduling_069.test.sql differs from $($pair.File)." }
   }
 }
+# 069 job entry point: api.schedule_generate_run must be revoked from public, anon and authenticated and granted to service_role only (same for private.schedule_generate).
+$m069 = Get-Content -Raw (Join-Path $root 'supabase/migrations/202611250069_hse_scheduling.sql')
+foreach ($fn in @('api\.schedule_generate_run\(uuid\)', 'private\.schedule_generate\(date,\s*uuid\)')) {
+  if ($m069 -notmatch ('(?is)revoke\s+all\s+on\s+function\s+' + $fn + '\s+from\s+public,\s*anon,\s*authenticated\s*;')) { throw "069: missing revoke from public, anon, authenticated for $fn." }
+  if ($m069 -notmatch ('(?is)grant\s+execute\s+on\s+function\s+' + $fn + '\s+to\s+service_role\s*;')) { throw "069: grant for $fn must be to service_role only." }
+  if ($m069 -match ('(?is)grant\s+[^;]*on\s+function\s+' + $fn + '\s+to\s+[^;]*\b(public|anon|authenticated)\b')) { throw "069: $fn must not be granted to public, anon or authenticated." }
+}
 # Drift guard for the 070 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
 $t070 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_review_views_070.test.sql')) -replace "`r`n", "`n")
 $pairs070 = @(
