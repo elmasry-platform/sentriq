@@ -1,7 +1,7 @@
 -- 081 (DRAFT): reviewer reads confirmed evidence. Runs on a DB with 058..081 applied in order. No embedded migration. Rolled back at the end.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(55);
+select extensions.plan(58);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -165,6 +165,15 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((select count(*)::int from api.v_evidence where "storageKey" is not null),7,'E12 a company superadmin (default access) still sees all 7 rows with storageKey (unchanged)');
 reset role;
 select extensions.is((select count(*)::int from audit.events where action_key='hse.evidence.download_requested' and record_id='e7000000-0000-0000-0000-000000000001'),3,'E13 the three download calls of file 1 by the reviewer were audited');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000007570","op":"start","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000007503","templateId":"$j$||current_setting('t72.t')||$j$","siteId":"e3000000-0000-0000-0000-0000000000a1","title":"J"}]$j$));
+select extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000007571","op":"answers","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000007503","expectedRevision":1,"answers":[{"questionId":"q1","value":"no"},{"questionId":"q2","value":"a"},{"questionId":"q3","value":5},{"questionId":"q7","value":["yes","no"]},{"questionId":"q8","value":"x"}]}]$j$));
+reset role; set local session_replication_role = replica; update hse.inspections set current_stage='reviewer_2' where id='e4000000-0000-0000-0000-000000007503'; insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status,scan_state,inspection_id,superseded_by,sha256) values ('e7000000-0000-0000-0000-000000000008','e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1','inspection','e4000000-0000-0000-0000-000000007503','k/8','f8.jpg','image/jpeg',10,'e0000000-0000-0000-0000-000000000005','confirmed','clean','e4000000-0000-0000-0000-000000007503',null,'0808080808080808080808080808080808080808080808080808080808080808'); set local session_replication_role = origin;
+select extensions.is((select status||'/'||current_stage from hse.inspections where id='e4000000-0000-0000-0000-000000007503'),'draft/reviewer_2','E15 fixture: a DRAFT inspection that carries a stage (set by replica update, proves the gate not the path) with a confirmed clean file');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000022',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((select count(*)::int from api.v_evidence where id='e7000000-0000-0000-0000-000000000008'),0,'E16 the stage-2 reviewer does not see evidence of a draft inspection');
+select extensions.is((extensions.x($q$select api.evidence_get_download('e1000000-0000-0000-0000-00000000000a','e7000000-0000-0000-0000-000000000008')::text$q$)),'ERR/42501/insufficient_privilege/H:','E16b nor download it');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 reset role; set local session_replication_role = replica; delete from iam.site_access where membership_id='e2000000-0000-0000-0000-000000000022'; set local session_replication_role = origin;
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000022',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*)::int from api.v_evidence),0,'E14 reviewer who lost site access sees nothing');
