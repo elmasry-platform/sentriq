@@ -20,6 +20,28 @@ create function extensions.d62_0() returns jsonb language sql immutable as $f$ s
 create function extensions.d62_2() returns jsonb language sql immutable as $f$ select $j${"sections": [{"id": "s1", "title": {"en": "S", "ar": "\u0633"}, "description": {"en": "", "ar": ""}, "questionIds": ["q1", "q2", "q3", "q7", "q8"]}], "questions": [{"id": "q1", "sectionId": "s1", "type": "single_select", "title": {"en": "q1", "ar": "\u0633"}, "required": true, "config": {"choices": [{"id": "yes", "label": {"en": "Yes", "ar": "\u0633"}, "score": 1}, {"id": "no", "label": {"en": "No", "ar": "\u0633"}, "score": 0}]}, "conditions": [], "scoring": {"weight": 1, "included": false}}, {"id": "q2", "sectionId": "s1", "type": "short_text", "title": {"en": "q2", "ar": "\u0633"}, "required": false, "config": {"maxLength": 100, "minLength": 0}, "conditions": [{"id": "r1", "sourceQuestionId": "q1", "operator": "equals", "value": "no", "targetQuestionId": "q2", "effect": "show"}], "scoring": {"weight": 1, "included": false}}, {"id": "q3", "sectionId": "s1", "type": "integer", "title": {"en": "q3", "ar": "\u0633"}, "required": true, "config": {}, "conditions": [], "scoring": {"weight": 1, "included": false}, "validation": {"min": 0, "max": 10}}, {"id": "q7", "sectionId": "s1", "type": "multi_select", "title": {"en": "q7", "ar": "\u0633"}, "required": false, "config": {"choices": [{"id": "yes", "label": {"en": "Yes", "ar": "\u0633"}, "score": 1}, {"id": "no", "label": {"en": "No", "ar": "\u0633"}, "score": 0}]}, "conditions": [], "scoring": {"weight": 1, "included": false}}, {"id": "q8", "sectionId": "s1", "type": "short_text", "title": {"en": "q8", "ar": "\u0633"}, "required": false, "config": {"maxLength": 100, "minLength": 0}, "conditions": [{"id": "r5", "sourceQuestionId": "q3", "operator": "greater_than", "value": 8, "targetQuestionId": "q8", "effect": "hide"}], "scoring": {"weight": 1, "included": false}}], "reviewStages": 2}$j$::jsonb $f$;
 create function extensions.d62_L() returns jsonb language sql immutable as $f$ select $j${"sections": [{"id": "s1", "title": {"en": "S", "ar": "\u0633"}, "description": {"en": "", "ar": ""}, "questionIds": ["q1", "q2", "q3", "q7", "q8"]}], "questions": [{"id": "q1", "sectionId": "s1", "type": "single_select", "title": {"en": "q1", "ar": "\u0633"}, "required": true, "config": {"choices": [{"id": "yes", "label": {"en": "Yes", "ar": "\u0633"}, "score": 1}, {"id": "no", "label": {"en": "No", "ar": "\u0633"}, "score": 0}]}, "conditions": [], "scoring": {"weight": 1, "included": false}}, {"id": "q2", "sectionId": "s1", "type": "short_text", "title": {"en": "q2", "ar": "\u0633"}, "required": false, "config": {"maxLength": 100, "minLength": 0}, "conditions": [{"id": "r1", "sourceQuestionId": "q1", "operator": "equals", "value": "no", "targetQuestionId": "q2", "effect": "show"}], "scoring": {"weight": 1, "included": false}}, {"id": "q3", "sectionId": "s1", "type": "integer", "title": {"en": "q3", "ar": "\u0633"}, "required": true, "config": {}, "conditions": [], "scoring": {"weight": 1, "included": false}, "validation": {"min": 0, "max": 10}}, {"id": "q7", "sectionId": "s1", "type": "multi_select", "title": {"en": "q7", "ar": "\u0633"}, "required": false, "config": {"choices": [{"id": "yes", "label": {"en": "Yes", "ar": "\u0633"}, "score": 1}, {"id": "no", "label": {"en": "No", "ar": "\u0633"}, "score": 0}]}, "conditions": [], "scoring": {"weight": 1, "included": false}}, {"id": "q8", "sectionId": "s1", "type": "short_text", "title": {"en": "q8", "ar": "\u0633"}, "required": false, "config": {"maxLength": 100, "minLength": 0}, "conditions": [{"id": "r5", "sourceQuestionId": "q3", "operator": "greater_than", "value": 8, "targetQuestionId": "q8", "effect": "hide"}], "scoring": {"weight": 1, "included": false}}]}$j$::jsonb $f$;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
+-- BEGIN 070 UNDO (only when 070 is applied: its views depend on the columns this test drops and re-creates; the whole test is rolled back at the end)
+do $u70$ begin if to_regclass('api.v_review_queue') is not null then execute $r70$
+-- Rollback of 070. Restores the 067 findings read policy and the previous views. No data is lost.
+drop policy if exists findings_read on hse.findings;
+create policy findings_read on hse.findings for select to authenticated using (
+  private.can_access_hse(tenant_id, 'hse.findings.read', site_id)
+  or private.can_access_hse(tenant_id, 'hse.findings.manage', site_id));
+drop view if exists api.v_review_queue;
+drop function if exists private.template_title(uuid, uuid);
+drop view if exists api.v_findings;
+create view api.v_findings with (security_invoker = true) as
+select id, tenant_id as "workspaceId", site_id as "siteId", inspection_id as "inspectionId", question_id as "questionId",
+       title, description, priority, status, created_at as "createdAt"
+  from hse.findings;
+drop view if exists api.v_inspection_reviews;
+create view api.v_inspection_reviews with (security_invoker = true) as
+select id, tenant_id as "workspaceId", inspection_id as "inspectionId", stage, decision, actor_user_id as "actorId",
+       reason, revision, created_at as at
+  from hse.inspection_reviews;
+grant select on api.v_findings, api.v_inspection_reviews to authenticated;
+$r70$; end if; end $u70$;
+-- END 070 UNDO
 -- BEGIN EMBEDDED 062 ROLLBACK
 -- Rollback of 062. Drops the inspection history and the review flags (their data is lost) and restores the 061 functions.
 drop trigger if exists a_inspection_review_rules on hse.inspection_reviews;
