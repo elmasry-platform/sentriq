@@ -144,7 +144,7 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250068_hse_evidence_intake.sql'
+$expectedLatestMigration = '202611250069_hse_scheduling.sql'
 if ($migrations[-1].Name -ne $expectedLatestMigration) {
   throw 'The forward remediation migration is not the latest migration timestamp.'
 }
@@ -383,6 +383,21 @@ foreach ($pair in $pairs068) {
   if ($blocks068.Count -lt 1) { throw "No embedded 068 $($pair.Name) block found in hse_evidence_intake_068.test.sql." }
   foreach ($blk in $blocks068) {
     if ($blk.Groups[1].Value -ne $want068) { throw "DRIFT: an embedded 068 $($pair.Name) copy in hse_evidence_intake_068.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 069 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t069 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_scheduling_069.test.sql')) -replace "`r`n", "`n")
+$pairs069 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250069_hse_scheduling.sql'; Begin = '-- BEGIN EMBEDDED 069'; End = '-- END EMBEDDED 069' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250069_hse_scheduling.rollback.sql'; Begin = '-- BEGIN EMBEDDED 069 ROLLBACK'; End = '-- END EMBEDDED 069 ROLLBACK' }
+)
+foreach ($pair in $pairs069) {
+  $want069 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx069 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks069 = [regex]::Matches($t069, $rx069)
+  if ($blocks069.Count -lt 1) { throw "No embedded 069 $($pair.Name) block found in hse_scheduling_069.test.sql." }
+  foreach ($blk in $blocks069) {
+    if ($blk.Groups[1].Value -ne $want069) { throw "DRIFT: an embedded 069 $($pair.Name) copy in hse_scheduling_069.test.sql differs from $($pair.File)." }
   }
 }
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
