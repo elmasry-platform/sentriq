@@ -1,7 +1,7 @@
 -- 075 (HSE M04, DRAFT, DE): default reviewer rule. Sending an inspection (draft or returned -> submitted) is blocked unless an independent default reviewer exists.
 -- Rule (product rule as passed on by Main, not an authority in itself): a default reviewer is a member who holds hse.inspections.review.final_reviewer (by role or direct grant, active, with site access),
 -- has an ACTIVE membership in the same company, and is NOT the inspector of the inspection and NOT the person who sends it. Admin or superadmin membership alone does not count.
--- Only EMPLOYEE memberships are candidates. The final_reviewer role belongs to the employee family, and a direct grant to an admin or superadmin is not counted either (the engine gives superadmins default access, which must not count here). Documented on purpose; open for Mohamed.
+-- Employees, admins and superadmins are all candidates, but an admin or superadmin counts ONLY with an explicit final_reviewer grant (a direct allow decision with write: tenant, site or this inspection). The default full access of a superadmin does not count. Role path: only an employee-family role carries this key today, so for admins the direct decision is the only explicit grant (a permission profile is not counted for admins: not built, say so).
 -- If none qualifies the send is refused with no_independent_reviewer (SY001, so the name reaches the sync result and the api error). The text for the user is shown by the app from this code (the DB has no message catalog).
 -- A NULL user (no session, or inspector membership not found) is simply left out of the exclusion list: it never blocks a send by itself. (The 062 guard refuses a send without a session before this trigger runs.)
 -- No iam.roles or role_permissions change. The helpers are internal: no grant to authenticated (the trigger is a definer function). Rollback: 202611250075_hse_default_reviewer_rule.rollback.sql.
@@ -10,11 +10,20 @@ create or replace function private.eligible_default_reviewers(p_tenant_id uuid, 
 returns setof uuid language plpgsql volatile security definer set search_path = '' as $f$
 declare m record; v_sub text := current_setting('request.jwt.claim.sub', true); v_claims text := current_setting('request.jwt.claims', true); v_n integer := 0; v_ex uuid[] := array_remove(coalesce(p_exclude_users, '{}'), null);
 begin
-  for m in select x.id, x.user_id from iam.memberships x
-            where x.tenant_id = p_tenant_id and x.status = 'active' and x.member_role = 'employee'
+  for m in select x.id, x.user_id, x.member_role from iam.memberships x
+            where x.tenant_id = p_tenant_id and x.status = 'active'
               and not (x.user_id = any (v_ex)) order by x.id loop
     perform set_config('request.jwt.claim.sub', m.user_id::text, true);
     perform set_config('request.jwt.claims', '', true);
+    -- an admin or superadmin counts only with an EXPLICIT grant (a direct allow decision with write for this key: tenant, this site, or this inspection as assigned task).
+    -- The engine gives a superadmin default access: that default must not count. Employees need no extra proof (their access always comes from a grant).
+    if m.member_role <> 'employee' and not exists (select 1 from iam.member_permission_decisions d
+         where d.tenant_id = p_tenant_id and d.membership_id = m.id and d.permission_key = 'hse.inspections.review.final_reviewer'
+           and d.decision = 'allow' and d.status = 'active' and d.can_write and d.starts_at <= now() and (d.ends_at is null or now() < d.ends_at)
+           and (d.scope_kind = 'tenant' or (d.scope_kind = 'site' and d.site_id = p_site_id)
+                or (d.scope_kind = 'assigned_task' and d.task_kind = 'review' and d.task_id = p_inspection_id))) then
+      continue;
+    end if;
     if private.can_access_hse(p_tenant_id, 'hse.inspections.review.final_reviewer', p_site_id, true, 'review', p_inspection_id) then
       v_n := v_n + 1;
       return next m.id;
