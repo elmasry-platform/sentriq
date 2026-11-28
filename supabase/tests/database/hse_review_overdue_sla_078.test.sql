@@ -1,7 +1,7 @@
--- 078 (DRAFT): review stage clock, overdue and company SLA. Runs on a DB with 058..078 applied in order (the H tests are the fixture flow, they run first). No embedded migration. Rolled back at the end. Reviewers are plain employees.
+-- 082 (DRAFT): storage.objects read policy for the reviewer. Runs on a DB with 058..082 applied in order. No embedded migration. Rolled back at the end. Reviewers are plain employees.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(97);
+select extensions.plan(114);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -136,8 +136,10 @@ select extensions.is((extensions.x($q$select api.inspection_review_decide('e4000
 reset role;
 select extensions.is((select count(*)::int from hse.inspection_reviews where inspection_id='e4000000-0000-0000-0000-000000007502' and decision='approved' and stage='reviewer_1'),1,'H30 double click made one approve row at stage 1');
 reset role;
+select extensions.is((select current_setting('session_replication_role')),'origin','The next check runs with triggers on (session_replication_role = origin), so it tests the real trigger path');
 select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007501'),'1:reviewer_1:approved,1:reviewer_2:approved,1:final_reviewer:approved','S1 I1 went through three stages: one row each, all approved, all attempt 1');
 select extensions.is((select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007501' and completed_at is not null and due_at = entered_at + interval '24 hours' and sla_hours = 24 and source='entry'),3,'S2 every row has the default 24 hours: due = entered + 24 hours');
+select extensions.is((select current_setting('session_replication_role')),'origin','The next check runs with triggers on (session_replication_role = origin), so it tests the real trigger path');
 select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007502'),'1:reviewer_1:returned,2:reviewer_1:approved,2:reviewer_2:open','S3 I2: sent, returned at stage 1, sent again (attempt 2), stage 1 approved, now open at stage 2');
 select extensions.is((select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007502' and completed_at is null),1,'S4 exactly one open row for I2');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -224,6 +226,23 @@ select extensions.is((select left(extensions.x($q$select api.inspection_resubmit
 reset role;
 select extensions.is((select status||'/'||current_stage from hse.inspections where id='e4000000-0000-0000-0000-000000007504'),'submitted/reviewer_1','S35i it restarts at stage 1');
 select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504'),'1:reviewer_1:approved,1:reviewer_2:returned,2:reviewer_1:open','S35j the stage clock opens a new row (attempt 2) at stage 1, old rows stay');
+select extensions.is((select current_setting('session_replication_role')),'origin','The checks of the stage rows above (S35d, S35j) runs with triggers on (session_replication_role = origin), so it tests the real trigger path');
+alter table hse.inspections disable trigger inspection_update_guard; alter table hse.inspections disable trigger inspection_update_reviewer_075;
+select extensions.is((select id::text from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null),(select id::text from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null),'N0 control: I4 has one open row');
+create temp table t_open as select id, due_at from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null;
+update hse.inspections set status='in_review' where id='e4000000-0000-0000-0000-000000007504';
+select extensions.is((select (select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504')||':'||(select count(*)::int from hse.inspection_review_stages s join t_open o on o.id=s.id and o.due_at=s.due_at and s.completed_at is null where s.inspection_id='e4000000-0000-0000-0000-000000007504')),'3:1','N1 a status-only move (submitted to in_review, same stage) keeps the same open row and due time: still 3 rows, no new row, no unique-key error');
+select extensions.is((extensions.x($q$insert into hse.inspection_review_stages(tenant_id,inspection_id,attempt,stage,sla_hours,due_at) select tenant_id,inspection_id,9,'reviewer_2',24,now() from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' limit 1$q$)),'ERR/23505/duplicate key value violates unique constraint "review_stages_one_open_idx"/H:','N2 a second open row for the same inspection is refused by the unique index (one open row per inspection)');
+update hse.inspections set current_stage='reviewer_2' where id='e4000000-0000-0000-0000-000000007503';
+update hse.inspections set status='in_review', current_stage='reviewer_2' where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503'),'1:reviewer_1:approved,1:reviewer_2:returned,2:reviewer_2:open','N3 control: I3 is open at stage 2 (attempt 2)');
+update hse.inspections set current_stage='reviewer_1' where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503'),'1:reviewer_1:approved,1:reviewer_2:returned,2:reviewer_2:closed,3:reviewer_1:open','N4 a restart from stage 2 back to stage 1 closes the old row as closed (not approved) and opens attempt 3 at stage 1');
+update hse.inspections set current_stage='reviewer_2' where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503'),'1:reviewer_1:approved,1:reviewer_2:returned,2:reviewer_2:closed,3:reviewer_1:approved,3:reviewer_2:open','N5 a forward stage move closes the row as approved');
+update hse.inspections set status='draft', current_stage=null, submitted_at=null where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select string_agg(attempt||':'||stage||':'||coalesce(decision,'open'),',' order by attempt,array_position(array['reviewer_1','reviewer_2','final_reviewer'],stage)) from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503'),'1:reviewer_1:approved,1:reviewer_2:returned,2:reviewer_2:closed,3:reviewer_1:approved,3:reviewer_2:closed','N6 leaving review without a decision (back to draft, as a cancel or retire would) closes the row as closed');
+alter table hse.inspections enable trigger inspection_update_guard; alter table hse.inspections enable trigger inspection_update_reviewer_075;
 select extensions.is((select extract(epoch from private.review_due_at(ts,24) - ts)::int::text from (select '2026-04-23 12:00:00+03'::timestamptz ts) x),'86400','S36 +24 hours is 24 real hours (an interval of hours, not days)');
 set local timezone = 'Africa/Cairo';
 select extensions.is((select (private.review_due_at(('2026-04-23 12:00:00')::timestamp at time zone 'Africa/Cairo', 24) at time zone 'Africa/Cairo')::text),'2026-04-24 13:00:00','S37 Cairo spring DST: 24 real hours after Thursday 12:00 is Friday 13:00 local (the local clock jumped an hour)');
@@ -261,10 +280,43 @@ select i.tenant_id, i.id,
  where i.status in ('submitted', 'in_review') and i.current_stage is not null
    and not exists (select 1 from hse.inspection_review_stages s where s.inspection_id = i.id and s.completed_at is null);
 select extensions.is((select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007502' and completed_at is null),1,'S47 running the activation again adds nothing');
+set local session_replication_role = replica; delete from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null; set local session_replication_role = origin;
+insert into hse.inspection_review_stages(tenant_id, inspection_id, attempt, stage, entered_at, sla_hours, due_at, source, due_reason)
+select i.tenant_id, i.id,
+       greatest(1, (select count(*)::int from hse.inspection_history h where h.inspection_id = i.id and h.event in ('submitted', 'resubmitted'))),
+       i.current_stage, now(), private.review_sla_hours(i.tenant_id, i.current_stage),
+       private.review_due_at(now(), private.review_sla_hours(i.tenant_id, i.current_stage)),
+       'activation', 'in review when the stage clock was activated: due = activation time + stage hours'
+  from hse.inspections i
+ where i.status in ('submitted', 'in_review') and i.current_stage is not null
+   and not exists (select 1 from hse.inspection_review_stages s where s.inspection_id = i.id and s.completed_at is null);
+select extensions.is((select attempt||':'||stage||':'||source from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null),'2:reviewer_1:activation','S47b activation for a resubmitted inspection (I4: sent, returned, sent again) counts two sends: attempt 2');
+select extensions.is((select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007504' and completed_at is null),1,'S47c one open row only (the unique index holds)');
 select extensions.is((select count(*)::int from hse.inspection_review_stages s where completed_at is null and not exists (select 1 from hse.inspections i where i.id=s.inspection_id and i.status in ('submitted','in_review') and i.current_stage=s.stage)),0,'S48 every open row matches an inspection that is in review at that stage');
 select extensions.is((select md5(pg_get_functiondef('private.inspection_history_write()'::regprocedure))),'cd5a485dcd00ff83e72b73d16ff1cdc6','S49 private.inspection_history_write is the 076 version (078 does not redefine it)');
 select extensions.is((select (select md5(string_agg(r::text,'|' order by r::text)) from iam.roles r)||(select md5(string_agg(r::text,'|' order by r::text)) from iam.role_permissions r)),'450a28046281f123db1b2d7b41acacfdbc38c1324529f230fa43c0b972240054','S50 iam.roles and iam.role_permissions are unchanged (whole-table md5, same as before 075)');
 select extensions.is((select count(*)::int from information_schema.columns where table_schema in ('hse','core','iam') and column_name in ('timezone','tz','time_zone') and table_name <> 'inspection_schedules'),0,'S51 no site or company table stores a timezone (only inspection_schedules): an ad-hoc inspection due time has no site zone to use; a new column will fail this test');
 select extensions.is((select count(*)::int from pg_trigger where tgrelid='hse.inspections'::regclass and tgname='inspection_review_stage_track_078' and not tgisinternal),1,'S52 the stage trigger is a separate trigger on hse.inspections');
+reset role;
+create role r_own_078 nologin nosuperuser nobypassrls; grant usage on schema hse, private, iam, extensions to r_own_078; grant select on hse.inspections, hse.inspection_history to r_own_078; grant execute on function private.review_due_at(timestamptz,integer) to r_own_078; alter table hse.inspection_review_stages owner to r_own_078; alter table hse.review_sla_policies owner to r_own_078; alter function private.review_stage_track() owner to r_own_078; alter function private.review_sla_hours(uuid,text) owner to r_own_078;
+select extensions.is((select rolbypassrls::text||'/'||rolsuper::text from pg_roles where rolname='r_own_078'),'false/false','W1 the new owner has neither bypassrls nor superuser, so FORCE RLS applies to it');
+select extensions.is((select relforcerowsecurity::text||'/'||pg_get_userbyid(relowner) from pg_class where oid='hse.inspection_review_stages'::regclass),'true/r_own_078','W2 the stage table is forced and owned by that role');
+alter table hse.inspections disable trigger inspection_update_guard; alter table hse.inspections disable trigger inspection_update_reviewer_075;
+update hse.inspections set status='submitted', current_stage='reviewer_2', submitted_at=now() where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select attempt||':'||stage from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null),'4:reviewer_2','W3 the trigger opens a row when the owner has no bypassrls (owner policy works under FORCE RLS)');
+update hse.inspections set current_stage='final_reviewer' where id='e4000000-0000-0000-0000-000000007503';
+select extensions.is((select count(*)::int from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null and stage='final_reviewer'),1,'W4 a stage move works for the same owner and the old row is completed');
+set local session_replication_role = replica; delete from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null; set local session_replication_role = origin;
+insert into hse.inspection_review_stages(tenant_id, inspection_id, attempt, stage, entered_at, sla_hours, due_at, source, due_reason)
+select i.tenant_id, i.id,
+       greatest(1, (select count(*)::int from hse.inspection_history h where h.inspection_id = i.id and h.event in ('submitted', 'resubmitted'))),
+       i.current_stage, now(), private.review_sla_hours(i.tenant_id, i.current_stage),
+       private.review_due_at(now(), private.review_sla_hours(i.tenant_id, i.current_stage)),
+       'activation', 'in review when the stage clock was activated: due = activation time + stage hours'
+  from hse.inspections i
+ where i.status in ('submitted', 'in_review') and i.current_stage is not null
+   and not exists (select 1 from hse.inspection_review_stages s where s.inspection_id = i.id and s.completed_at is null);
+reset role;
+select extensions.is((select stage||':'||source from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null),'final_reviewer:activation','W5 the activation backfill (run by the migration role) inserts its row into a table owned by the no-bypassrls role');
 select * from extensions.finish();
 rollback;

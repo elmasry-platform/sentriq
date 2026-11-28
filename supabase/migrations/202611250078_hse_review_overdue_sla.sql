@@ -6,6 +6,7 @@
 -- that is in review when this runs: entered_at = now() (activation), due_at = activation + the stage hours, source = 'activation'.
 -- Rules: the clock is calendar hours (timestamptz plus hours, not days), server time. A new row and a new clock on every stage entry. Earlier rows stay as history.
 -- A return that flags questions comes back to its stage as a new row; a change outside flagged questions restarts at stage 1 (the stage move opens that row).
+-- Runbook: the rollback DROPS both tables (stage rows and SLA policies are lost). Copy them out first (select from hse.inspection_review_stages and hse.review_sla_policies) if they must be kept.
 -- No new permission key. No role or role_permissions change. Rollback: 202611250078_hse_review_overdue_sla.rollback.sql.
 -- Needs 076 (the stage rules) and 081 (api.v_review_queue keeps its 081 columns and gets two more).
 
@@ -37,6 +38,7 @@ create table if not exists hse.inspection_review_stages (
   check ((completed_at is null) = (decision is null))
 );
 create index if not exists review_stages_open_due_idx on hse.inspection_review_stages (tenant_id, due_at) where completed_at is null;
+create unique index if not exists review_stages_one_open_idx on hse.inspection_review_stages (inspection_id) where completed_at is null;
 alter table hse.inspection_review_stages enable row level security;
 alter table hse.inspection_review_stages force row level security;
 
@@ -52,6 +54,15 @@ create policy review_sla_read on hse.review_sla_policies for select to authentic
 drop policy if exists review_stages_read on hse.inspection_review_stages;
 create policy review_stages_read on hse.inspection_review_stages for select to authenticated
   using (exists (select 1 from hse.inspections i where i.id = inspection_review_stages.inspection_id and i.tenant_id = inspection_review_stages.tenant_id));
+-- The writer functions run as the table owner. FORCE RLS applies to the owner, so the owner gets its own policy (whoever owns the table when it is evaluated).
+drop policy if exists review_sla_owner on hse.review_sla_policies;
+create policy review_sla_owner on hse.review_sla_policies for all to public
+  using (current_user = (select pg_get_userbyid(c.relowner) from pg_class c where c.oid = 'hse.review_sla_policies'::regclass))
+  with check (current_user = (select pg_get_userbyid(c.relowner) from pg_class c where c.oid = 'hse.review_sla_policies'::regclass));
+drop policy if exists review_stages_owner on hse.inspection_review_stages;
+create policy review_stages_owner on hse.inspection_review_stages for all to public
+  using (current_user = (select pg_get_userbyid(c.relowner) from pg_class c where c.oid = 'hse.inspection_review_stages'::regclass))
+  with check (current_user = (select pg_get_userbyid(c.relowner) from pg_class c where c.oid = 'hse.inspection_review_stages'::regclass));
 revoke all on hse.review_sla_policies, hse.inspection_review_stages from public, anon, authenticated, service_role;
 grant select on hse.review_sla_policies, hse.inspection_review_stages to authenticated;
 
@@ -88,18 +99,27 @@ create trigger review_stage_guard_truncate before truncate on hse.inspection_rev
 
 create or replace function private.review_stage_track() returns trigger
 language plpgsql security definer set search_path = '' as $f$
-declare v_attempt integer; v_hours integer;
+declare v_attempt integer; v_hours integer; v_left boolean; v_moved boolean; v_rank_old integer; v_rank_new integer; v_decision text;
 begin
+  v_rank_old := array_position(array['reviewer_1', 'reviewer_2', 'final_reviewer'], old.current_stage);
+  v_rank_new := array_position(array['reviewer_1', 'reviewer_2', 'final_reviewer'], new.current_stage);
+  v_left := new.status not in ('submitted', 'in_review') or new.current_stage is null;
+  v_moved := new.current_stage is distinct from old.current_stage or (old.status in ('draft', 'returned') and new.status = 'submitted');
+  if not v_left and not v_moved then
+    return null; -- status moved inside review at the same stage: the clock keeps running
+  end if;
   if (old.status, old.current_stage) is not distinct from (new.status, new.current_stage) then
     return null;
   end if;
-  update hse.inspection_review_stages s
-     set completed_at = now(),
-         decision = case when new.status = 'returned' then 'returned' when new.status in ('approved', 'in_review', 'submitted') then 'approved' else 'closed' end
-   where s.inspection_id = new.id and s.completed_at is null;
-  if new.status in ('submitted', 'in_review') and new.current_stage is not null then
+  v_decision := case
+    when new.status = 'returned' then 'returned'
+    when new.status = 'approved' then 'approved'
+    when not v_left and v_rank_old is not null and v_rank_new > v_rank_old then 'approved'
+    else 'closed' end;
+  update hse.inspection_review_stages s set completed_at = now(), decision = v_decision where s.inspection_id = new.id and s.completed_at is null;
+  if not v_left then
     select coalesce(max(s.attempt), 0) into v_attempt from hse.inspection_review_stages s where s.inspection_id = new.id;
-    if v_attempt = 0 or old.status in ('draft', 'returned') then
+    if v_attempt = 0 or old.status in ('draft', 'returned') or (v_rank_old is not null and v_rank_new <= v_rank_old) then
       v_attempt := v_attempt + 1;
     end if;
     v_hours := private.review_sla_hours(new.tenant_id, new.current_stage);
