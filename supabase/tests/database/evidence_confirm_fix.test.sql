@@ -1,4 +1,4 @@
--- AFTER DRAFT 046: hse.evidence_files write guards + confirmation RPC. W03/W04 flipped from KNOWN GAP to denied.
+-- AFTER 068 (the R tests of the old confirm moved to the 068 test file): AFTER DRAFT 046: hse.evidence_files write guards + confirmation RPC. W03/W04 flipped from KNOWN GAP to denied.
 -- hse.evidence_files write guards: who may create or change an evidence record, and what cannot be changed.
 -- Fixture: tenant A and B each have the hse module. A has an uploader (upload permission) and a reader (read permission);
 -- B has an uploader. Object keys are '<tenant>/<site>/<file>', as the policies require.
@@ -13,7 +13,7 @@ do $$ begin
 end $$;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
-select extensions.plan(36);
+select extensions.plan(23);
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009c1','authenticated','authenticated','ev-owner@example.test','',now(),'{}','{}',now(),now()),
  ('00000000-0000-0000-0000-0000000009c2','authenticated','authenticated','ev-up-a@example.test','',now(),'{}','{}',now(),now()),
@@ -112,30 +112,19 @@ select set_config('t.pid_new',(select id::text from hse.evidence_files where sto
 select set_config('t.pid_w1',(select id::text from hse.evidence_files where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/w1.png'),true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_w1')::uuid)$$,'22023','evidence object is not stored','R01 confirm is refused when the object is not in storage');
-select extensions.lives_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_seen')::uuid)$$,'R02 positive control: the uploader confirms its own stored pending evidence through the RPC');
-select extensions.is((select status from hse.evidence_files where id=current_setting('t.pid_seen')::uuid),'confirmed','R03 status is confirmed after the RPC');
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_seen')::uuid)$$,'22023','evidence is not pending','R04 confirming twice is refused');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true);
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_new')::uuid)$$,'42501','insufficient_privilege','R05 a reader without upload permission cannot confirm');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c4',true);
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_new')::uuid)$$,'42501','insufficient_privilege','R06 a tenant B uploader cannot confirm tenant A evidence');
 reset role;
 set local role anon;
 select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_new')::uuid)$$,'42501','permission denied for function confirm_evidence','R07 anon has no EXECUTE on the RPC');
 reset role;
-select extensions.is((select count(*)::int from audit.events where action_key='hse.evidence.confirmed' and record_id=current_setting('t.pid_seen')::uuid),1,'R08 exactly one audit event was written for the confirmation');
 select extensions.is((select status from hse.evidence_files where id=current_setting('t.pid_new')::uuid),'pending','R09 refused attempts left the other row pending');
 select set_config('t.pid_mowner',(select id::text from hse.evidence_files where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/m-owner.png'),true);
 select set_config('t.pid_msize',(select id::text from hse.evidence_files where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/m-size.png'),true);
 select set_config('t.pid_mmime',(select id::text from hse.evidence_files where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/m-mime.png'),true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_mowner')::uuid)$$,'22023','evidence object does not match the record','R10 object owned by someone else is refused');
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_msize')::uuid)$$,'22023','evidence object does not match the record','R11 object size differs from the record: refused');
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_mmime')::uuid)$$,'22023','evidence object does not match the record','R12 object mime type differs from the record: refused');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c5',true);
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_mowner')::uuid)$$,'42501','insufficient_privilege','R13 same tenant and site, has upload permission, but is not the uploader: cannot confirm');
 select extensions.throws_ok($$insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status) values('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/c5-conf.png','n.png','image/png',10,'00000000-0000-0000-0000-0000000009c5','confirmed')$$,'42501','evidence status is set by confirmation only','R14 a second uploader cannot insert a confirmed row either');
 reset role;
 -- service_role and the owner bypass the guard. This documents the bypass (back-office path), it is not a promise.
@@ -147,11 +136,13 @@ select set_config('t.pid_oct',(select id::text from hse.evidence_files where sto
 select set_config('t.pid_oid',(select id::text from hse.evidence_files where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/m-ownerid.png'),true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
-select extensions.lives_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_chs')::uuid)$$,'R18 mime type with different case and a charset suffix is accepted as the same base type');
-select extensions.lives_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_oct')::uuid)$$,'R19 documented: application/octet-stream from storage is accepted (size and owner still checked)');
-select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_oid')::uuid)$$,'22023','evidence object does not match the record','R20 owner_id wins over the legacy owner column: owner_id of another user is refused');
 reset role;
 select extensions.is((select count(*)::int from pg_roles r where r.rolname not in ('postgres','authenticated','anon') and not r.rolsuper and r.rolname !~ '^pg_' and (has_table_privilege(r.oid,'hse.evidence_files','insert') or has_table_privilege(r.oid,'hse.evidence_files','update') or has_table_privilege(r.oid,'hse.evidence_files','delete'))),0,'R21 no other role (service_role included) holds INSERT, UPDATE or DELETE on hse.evidence_files');
 select extensions.ok(not has_table_privilege('service_role','hse.evidence_files','insert') and not has_table_privilege('service_role','hse.evidence_files','update') and not has_table_privilege('service_role','hse.evidence_files','delete'),'R22 service_role specifically has no write privilege on hse.evidence_files');
+-- 068: the 046 confirm is closed. The object, owner, size and type checks it had now live in api.evidence_confirm (see hse_evidence_intake_068.test.sql).
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
+select extensions.throws_ok($$select api.confirm_evidence('9a000000-0000-0000-0000-00000000000a', current_setting('t.pid_seen')::uuid)$$,'22023','evidence_confirm_moved_to_evidence_confirm','R01 (068) the 046 confirm no longer confirms');
+reset role;
 select * from extensions.finish();
 rollback;
