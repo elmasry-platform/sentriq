@@ -1,5 +1,7 @@
--- Rollback of 078: restores api.v_review_queue to its 081 columns and removes everything 078 added. Stage rows and SLA policies are dropped (their data is lost).
-create or replace view api.v_review_queue with (security_invoker = true) as
+-- Rollback of 078: drops and recreates api.v_review_queue with its 081 columns (create or replace cannot remove columns) and removes everything 078 added. Stage rows and SLA policies are dropped (their data is lost).
+drop view if exists api.v_review_stages;
+drop view if exists api.v_review_queue;
+create view api.v_review_queue with (security_invoker = true) as
  SELECT id,
     tenant_id AS "workspaceId",
     site_id AS "siteId",
@@ -16,7 +18,6 @@ create or replace view api.v_review_queue with (security_invoker = true) as
    FROM hse.inspections i
   WHERE (status = ANY (ARRAY['submitted'::text, 'in_review'::text]));
 grant select on api.v_review_queue to authenticated;
-drop view if exists api.v_review_stages;
 drop function if exists api.review_sla_effective(uuid);
 drop function if exists api.review_sla_policy_set(uuid, text, integer);
 drop trigger if exists inspection_review_stage_track_078 on hse.inspections;

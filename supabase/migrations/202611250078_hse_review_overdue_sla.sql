@@ -18,6 +18,7 @@ create table if not exists hse.review_sla_policies (
   primary key (tenant_id, stage)
 );
 alter table hse.review_sla_policies enable row level security;
+alter table hse.review_sla_policies force row level security;
 
 create table if not exists hse.inspection_review_stages (
   id uuid primary key default gen_random_uuid(),
@@ -37,6 +38,7 @@ create table if not exists hse.inspection_review_stages (
 );
 create index if not exists review_stages_open_due_idx on hse.inspection_review_stages (tenant_id, due_at) where completed_at is null;
 alter table hse.inspection_review_stages enable row level security;
+alter table hse.inspection_review_stages force row level security;
 
 create or replace function private.review_sla_member(p_tenant_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $f$
