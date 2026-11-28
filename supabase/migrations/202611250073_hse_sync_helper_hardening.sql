@@ -48,7 +48,7 @@ begin
   if auth.uid() is null or private.current_membership_id(p_tenant) is null then return; end if;
   if p_type is null or p_type not in ('start', 'answers', 'findings', 'submit')
      or p_result is null or jsonb_typeof(p_result) <> 'object' or (p_result->>'clientOpId') is distinct from p_op::text
-     or (p_result->>'status') not in ('applied', 'rejected') then
+     or coalesce(p_result->>'status', '') not in ('applied', 'rejected') then
     raise exception 'sync_log_row_invalid' using errcode = '22023';
   end if;
   if (select count(*) from hse.sync_operations o where o.tenant_id = p_tenant and o.user_id = auth.uid() and o.received_at > now() - interval '1 hour') >= 5000 then

@@ -1,0 +1,442 @@
+## policies: schema.table|policy|cmd|roles|md5(qual)|md5(with_check)
+core.entitlement_grants|grants_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.entitlement_grants|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.features|features_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.invoice_items|invoice_items_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.invoice_items|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.invoices|invoices_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.invoices|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.modules|modules_read|SELECT|authenticated|a10311459433adf322f2590a4987c423|d41d8cd98f00b204e9800998ecf8427e
+core.org_units|phase1_org_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|3787e6ef6a1ac8f692c71514039f555c
+core.org_units|phase1_org_select|SELECT|authenticated|2cac2c73905b78f0d164ba1d4e98c781|d41d8cd98f00b204e9800998ecf8427e
+core.org_units|phase1_org_update|UPDATE|authenticated|ab1da7587a871ee005c9115a83548ef6|ab1da7587a871ee005c9115a83548ef6
+core.org_units|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.payments|payments_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.payments|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.plan_entitlements|plan_entitlements_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.plans|plans_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.sites|phase1_site_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|52cfe750321990a38d3cf6444d823699
+core.sites|phase1_site_select|SELECT|authenticated|f09aae35ec8f78427510607c0144e474|d41d8cd98f00b204e9800998ecf8427e
+core.sites|phase1_site_update|UPDATE|authenticated|52cfe750321990a38d3cf6444d823699|52cfe750321990a38d3cf6444d823699
+core.sites|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.subscription_items|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.subscription_items|subscription_items_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.subscriptions|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.subscriptions|subscriptions_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.tenant_domains|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.tenant_domains|tenant_domains_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+core.tenant_entitlements|entitlements_read|SELECT|authenticated|d96c1e470293414dfed89aea2f353840|d41d8cd98f00b204e9800998ecf8427e
+core.tenant_entitlements|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.tenants|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.tenants|tenant_read|SELECT|authenticated|545ad89c35e36a8e7bf797ec7c9515f6|d41d8cd98f00b204e9800998ecf8427e
+core.usage_events|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+core.usage_events|usage_read|SELECT|authenticated|d0182518f16ff93c4c249a9d99b0c839|d41d8cd98f00b204e9800998ecf8427e
+hse.action_updates|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.action_updates|updates_read|SELECT|authenticated|e7b36a8f612fe2741951444335cc3cb3|d41d8cd98f00b204e9800998ecf8427e
+hse.contractor_organizations|contractor_org_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|d2215bd31999d16583d553e5d79511f5
+hse.contractor_organizations|contractor_org_select|SELECT|authenticated|fbafa84a0706d99725c1ff64d45e4445|d41d8cd98f00b204e9800998ecf8427e
+hse.contractor_organizations|contractor_org_update|UPDATE|authenticated|71092c6c49e95c1ecccb2a1f68655c30|71092c6c49e95c1ecccb2a1f68655c30
+hse.contractor_organizations|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.corrective_actions|actions_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|25dce14058a708718e22333139340fd6
+hse.corrective_actions|actions_read|SELECT|authenticated|85bdde83a6622958629952280cb015f7|d41d8cd98f00b204e9800998ecf8427e
+hse.corrective_actions|actions_update|UPDATE|authenticated|555f57dde1824e3e770bfc61992e3a24|555f57dde1824e3e770bfc61992e3a24
+hse.corrective_actions|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.engagement_supervisor_notes|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.evidence_files|evidence_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|02ec6981c00be76058d1f9d07e36ea2f
+hse.evidence_files|evidence_read|SELECT|authenticated|479885ec92c0924703c76dba8434e528|d41d8cd98f00b204e9800998ecf8427e
+hse.evidence_files|evidence_update|UPDATE|authenticated|02ec6981c00be76058d1f9d07e36ea2f|02ec6981c00be76058d1f9d07e36ea2f
+hse.evidence_files|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.findings|findings_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|785c41a75f46f92009785a3998f6fa13
+hse.findings|findings_read|SELECT|authenticated|6199072691e667f8f15e6941e194391e|d41d8cd98f00b204e9800998ecf8427e
+hse.findings|findings_update|UPDATE|authenticated|bbe19e727575d22e1ef7e0161325d31c|bbe19e727575d22e1ef7e0161325d31c
+hse.findings|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.follow_ups|followups_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|ce157110fb457d0ccfd03544d85fca6d
+hse.follow_ups|followups_read|SELECT|authenticated|e9ef03ab9878cb513d99e3b077ea6f69|d41d8cd98f00b204e9800998ecf8427e
+hse.follow_ups|followups_update|UPDATE|authenticated|ce157110fb457d0ccfd03544d85fca6d|ce157110fb457d0ccfd03544d85fca6d
+hse.follow_ups|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.form_templates|forms_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|0c4cbc8026b33acd60aa66588a4a61fc
+hse.form_templates|forms_read|SELECT|authenticated|87be991531f808d38f6ec05b2cf56f8d|d41d8cd98f00b204e9800998ecf8427e
+hse.form_templates|forms_update|UPDATE|authenticated|153efe478af5c16e2372888033153802|153efe478af5c16e2372888033153802
+hse.form_templates|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.form_versions|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.form_versions|versions_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|aa557d540e158493a7e75d6df7c15019
+hse.form_versions|versions_read|SELECT|authenticated|87be991531f808d38f6ec05b2cf56f8d|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_evaluations|inspection_evaluations_read|SELECT|authenticated|dca3ce191541f00e553fa7bccbf68276|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_history|inspection_history_read|SELECT|authenticated|cab1ffadafeae0f0c8aeb42bc5826414|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_occurrences|occurrences_read|SELECT|authenticated|0043afa6db0c567afc344dafd9a3eeb8|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_reviews|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_reviews|reviews_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|433cec2a2f24cb2745c0dbbd2b1dc496
+hse.inspection_reviews|reviews_read|SELECT|authenticated|80ad49d3d408e76a3184f31afd424bb4|d41d8cd98f00b204e9800998ecf8427e
+hse.inspection_schedules|schedules_read|SELECT|authenticated|ac65df4eaadc41bd24317efb9c7558c4|d41d8cd98f00b204e9800998ecf8427e
+hse.inspections|inspections_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|027fdc308780f8e6c5412ff1f8892888
+hse.inspections|inspections_read|SELECT|authenticated|3e88c3fe2328a5786e6b9ca3e0aa9d2e|d41d8cd98f00b204e9800998ecf8427e
+hse.inspections|inspections_update|UPDATE|authenticated|fc344e7ba0c9a34e4b5463b52ad6df32|fc344e7ba0c9a34e4b5463b52ad6df32
+hse.inspections|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.people|people_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|5e76016d571c9f10f2ecf83cbd3f6de5
+hse.people|people_select|SELECT|authenticated|7ac4e964b0a13e87879ea4f5bd7205ac|d41d8cd98f00b204e9800998ecf8427e
+hse.people|people_update|UPDATE|authenticated|17da5d880590b9fc57a59b680a34e879|17da5d880590b9fc57a59b680a34e879
+hse.people|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.person_engagement_events|engagement_event_select|SELECT|authenticated|fc29263bc269030b45c566c553bd3a8d|d41d8cd98f00b204e9800998ecf8427e
+hse.person_engagement_events|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.person_engagements|engagement_insert|INSERT|authenticated|d41d8cd98f00b204e9800998ecf8427e|ed26dd246e2f5d33692fa697de7656c4
+hse.person_engagements|engagement_select|SELECT|authenticated|c6ad30c0a776b4253fd214c4110f4912|d41d8cd98f00b204e9800998ecf8427e
+hse.person_engagements|engagement_update|UPDATE|authenticated|a28b5b44b5c183a7389071d08bcce740|a28b5b44b5c183a7389071d08bcce740
+hse.person_engagements|platform_company_read_audit_boundary|SELECT|authenticated|adf35e8317ecf5fc84c312041c22b264|d41d8cd98f00b204e9800998ecf8427e
+hse.sync_operations|sync_operations_read|SELECT|authenticated|587910662e282a2818e62d7f3f584e5d|d41d8cd98f00b204e9800998ecf8427e
+## rls: schema.table|relrowsecurity|relforcerowsecurity
+core.entitlement_grants|t|t
+core.features|t|t
+core.invoice_items|t|t
+core.invoices|t|t
+core.modules|t|t
+core.org_units|t|t
+core.payments|t|t
+core.plan_entitlements|t|t
+core.plans|t|t
+core.sites|t|t
+core.subscription_items|t|t
+core.subscriptions|t|t
+core.tenant_domains|t|t
+core.tenant_entitlements|t|t
+core.tenants|t|t
+core.usage_events|t|t
+hse.action_updates|t|t
+hse.contractor_organizations|t|t
+hse.corrective_actions|t|t
+hse.engagement_supervisor_notes|t|t
+hse.evidence_files|t|t
+hse.findings|t|t
+hse.follow_ups|t|t
+hse.form_templates|t|t
+hse.form_versions|t|t
+hse.inspection_evaluations|t|t
+hse.inspection_history|t|t
+hse.inspection_occurrences|t|t
+hse.inspection_reviews|t|t
+hse.inspection_schedules|t|t
+hse.inspections|t|t
+hse.people|t|t
+hse.person_engagement_events|t|t
+hse.person_engagements|t|t
+hse.sync_operations|t|t
+## acl: schema.object|kind|owner|acl
+api.v_action_updates|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_actions|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_audit_events|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_evidence|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_findings|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_follow_ups|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_form_versions|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_forms|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_inspection_history|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_inspection_reviews|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_inspections|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_memberships|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_occurrences|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_review_queue|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_schedules|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_sites|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+api.v_workspaces|v|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.action_updates|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.contractor_organizations|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE,service_role=INSERT,service_role=SELECT,service_role=UPDATE
+hse.corrective_actions|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.engagement_supervisor_notes|r|postgres|(default)
+hse.evidence_files|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.findings|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.follow_ups|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.form_templates|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.form_versions|r|postgres|authenticated=INSERT,authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspection_evaluations|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspection_history|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspection_occurrences|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspection_reviews|r|postgres|authenticated=INSERT,authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspection_schedules|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.inspections|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+hse.people|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE,service_role=INSERT,service_role=SELECT,service_role=UPDATE
+hse.person_engagement_events|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE,service_role=SELECT
+hse.person_engagements|r|postgres|authenticated=INSERT,authenticated=SELECT,authenticated=UPDATE,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE,service_role=INSERT,service_role=SELECT,service_role=UPDATE
+hse.sync_operations|r|postgres|authenticated=SELECT,postgres=DELETE,postgres=INSERT,postgres=REFERENCES,postgres=SELECT,postgres=TRIGGER,postgres=TRUNCATE,postgres=UPDATE
+## view options: api view|reloptions
+v_action_updates|security_invoker=true
+v_actions|security_invoker=true
+v_audit_events|security_invoker=true
+v_evidence|security_invoker=true
+v_findings|security_invoker=true
+v_follow_ups|security_invoker=true
+v_form_versions|security_invoker=true
+v_forms|security_invoker=true
+v_inspection_history|security_invoker=true
+v_inspection_reviews|security_invoker=true
+v_inspections|security_invoker=true
+v_memberships|security_invoker=true
+v_occurrences|security_invoker=true
+v_review_queue|security_invoker=true
+v_schedules|security_invoker=true
+v_sites|security_invoker=true
+v_workspaces|security_invoker=true
+## functions: signature|definer|volatility|proconfig|owner|md5(body)|acl
+api.accept_invitation(p_token text, p_auth_user_id uuid)|t|v|search_path=""|postgres|c81dc4fb73ecc7a20ef8330b533a7e9f|postgres,service_role
+api.accept_my_invitation(p_token text)|t|v|search_path=""|postgres|97b37584b2b146433dbbe252c8747f22|postgres,authenticated
+api.add_engagement_note(p_tenant_id uuid, p_engagement_id uuid, p_note text)|t|v|search_path=""|postgres|55d5cc828c5c60dcc5d7503567f27c7a|postgres,authenticated
+api.adopt_permission_action(p_tenant_id uuid, p_action_id uuid, p_reason text)|t|v|search_path=""|postgres|8f9ec612b7eb16fc770e00a43bed71fc|postgres,authenticated
+api.adopt_permission_decision(p_tenant_id uuid, p_decision_id uuid, p_reason text)|t|v|search_path=""|postgres|4d773c4d8e687e5d8aec25efef1335a5|postgres,authenticated
+api.assign_engagement_supervisor(p_tenant_id uuid, p_engagement_id uuid, p_membership_id uuid, p_ends_at timestamp with time zone, p_reason text)|t|v|search_path=""|postgres|879c0aff3454f17db0921adea1f01d73|postgres,authenticated
+api.assign_membership_role(p_tenant_id uuid, p_membership_id uuid, p_role_id uuid, p_role_version_id uuid, p_site_ids uuid[], p_org_unit_ids uuid[], p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_reason text)|t|v|search_path=""|postgres|88ccc6ae77058ccb19c7899fa1c380cd|postgres,authenticated
+api.assigned_engagement(p_tenant_id uuid, p_engagement_id uuid)|t|s|search_path=""|postgres|000236d708337e3542b7c5a216323fa9|postgres,authenticated
+api.authorize(p_tenant_id uuid, p_permission_key text, p_action text, p_site_id uuid, p_org_unit_id uuid, p_task_kind text, p_task_id uuid)|t|s|search_path=""|postgres|74d1e310604e255863d733c4c2d18d70|postgres,authenticated
+api.can_use_feature(p_tenant_id uuid, p_feature_key text, p_permission text, p_site_id uuid)|t|s|search_path=""|postgres|756af1e37f4922d1daff5b9424eec233|postgres,authenticated
+api.clear_member_permission_decision(p_tenant_id uuid, p_membership_id uuid, p_permission_key text, p_reason text)|t|v|search_path=""|postgres|8396dac16621d0ba6c06fadaf3c340b1|postgres,authenticated
+api.company_member_permission_decisions(p_tenant_id uuid)|t|v|search_path=""|postgres|2c2e375733bb240593c562113f6f18f5|postgres,authenticated
+api.confirm_evidence(p_tenant_id uuid, p_evidence_id uuid)|t|v|search_path=""|postgres|9c2da134d777b4b566f9c9404a6ef4e9|postgres,authenticated
+api.create_company_invitation(p_tenant_id uuid, p_email text, p_level text, p_ttl interval, p_name text, p_decisions jsonb, p_reason text)|t|v|search_path=""|postgres|3635ba958cc10621f116cc94459136ad|postgres,authenticated
+api.create_company_superadmin_invitation(p_tenant_id uuid, p_email text, p_ttl interval, p_limits jsonb, p_reason text)|t|v|search_path=""|postgres|da8d7297271af3bb465db82737ef0894|postgres,authenticated
+api.create_delegation(p_tenant_id uuid, p_delegate_membership_id uuid, p_level text, p_site_id uuid, p_org_unit_id uuid, p_allowed_capabilities text[], p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_reason text)|t|v|search_path=""|postgres|210bccc77aaf1ca8d901d3724e26a8d2|postgres,authenticated
+api.create_invitation(p_tenant_id uuid, p_email text, p_level text, p_actor_user_id uuid, p_ttl interval)|t|v|search_path=""|postgres|d9211ae83f47888a35b7421b149338c3|postgres,service_role
+api.create_invoice_draft(p_tenant_id uuid, p_invoice_number text, p_currency character, p_period_start timestamp with time zone, p_period_end timestamp with time zone)|t|v|search_path=""|postgres|8b2ab597a6b96183c50d1044fe8ee56e|postgres,service_role
+api.create_subscription(p_tenant_id uuid, p_plan_id uuid, p_starts_at timestamp with time zone, p_period_end timestamp with time zone, p_currency character, p_items jsonb)|t|v|search_path=""|postgres|11993c1a95d5cbce6c2dae759e10a65e|postgres,authenticated
+api.create_tenant(p_name text, p_industry_label text, p_company_superadmin uuid)|t|v|search_path=""|postgres|7a3e32668b0b70d472eb2d12d3730c3a|postgres,authenticated
+api.delegate_member_entitlement(p_tenant_id uuid, p_source_grant_id uuid, p_target_membership_id uuid, p_reason text, p_expires_at timestamp with time zone)|t|v|search_path=""|postgres|8e17f24396f984cfeb88b6500497c411|postgres,authenticated
+api.evidence_cleanup_expired()|t|v|search_path=""|postgres|d8160791e3b904b2ddb19aef22940985|postgres,service_role
+api.evidence_confirm(p_tenant_id uuid, p_evidence_id uuid, p_sha256 text)|t|v|search_path=""|postgres|792a92a8f94f76a61cda149758efca5f|postgres,authenticated
+api.evidence_create_intent(p_tenant_id uuid, p_linked_type text, p_linked_id uuid, p_file_name text, p_mime_type text, p_size_bytes bigint, p_original_sha256 text, p_supersedes uuid, p_client_request_id uuid)|t|v|search_path=""|postgres|75a59e960c66465b1a1ee0ab7d9a377d|postgres,authenticated
+api.evidence_discard(p_tenant_id uuid, p_evidence_id uuid)|t|v|search_path=""|postgres|1ee7ae1179a8ff94805a16f53344b875|postgres,authenticated
+api.evidence_get_download(p_tenant_id uuid, p_evidence_id uuid)|t|v|search_path=""|postgres|49889596e30b444fa575320d5549847b|postgres,authenticated
+api.evidence_report_scan(p_tenant_id uuid, p_evidence_id uuid, p_scan_state text, p_sha256 text, p_detected_mime text)|t|v|search_path=""|postgres|9bc1e44991d6786f5baedd79130b5d60|postgres,service_role
+api.form_approve_publish(p_id uuid, p_expected_revision integer)|f|v|search_path="",lock_timeout=3s|postgres|aabd73e224886880cbd050a3e0a58cce|postgres,authenticated
+api.form_clone(p_id uuid, p_title jsonb)|f|v|search_path=""|postgres|aaf750b381501c0ea7aae398a52850fa|postgres,authenticated
+api.form_compare_versions(p_id uuid, p_from integer, p_to integer)|f|s|search_path=""|postgres|f255e48881e8dbddc7f225dda9dd69c9|postgres,authenticated
+api.form_create_draft(p_tenant_id uuid, p_title jsonb, p_category text, p_definition jsonb, p_languages text[])|f|v|search_path=""|postgres|325db74dd1b5d53e28d2ba045a7e4802|postgres,authenticated
+api.form_return_to_draft(p_id uuid, p_expected_revision integer, p_reason text)|f|v|search_path="",lock_timeout=3s|postgres|cae0a05a8264d3f4af9be2807282c08c|postgres,authenticated
+api.form_save_draft(p_id uuid, p_expected_revision integer, p_title jsonb, p_category text, p_definition jsonb, p_languages text[])|f|v|search_path="",lock_timeout=3s|postgres|8190552c3b44fcdf2ac03ebc4a0475ba|postgres,authenticated
+api.form_set_status(p_id uuid, p_expected_revision integer, p_status text, p_reason text)|f|v|search_path="",lock_timeout=3s|postgres|a555924112b9df9cbb187d1be7841685|postgres,authenticated
+api.form_submit_for_approval(p_id uuid, p_expected_revision integer, p_change_note text)|f|v|search_path="",lock_timeout=3s|postgres|6f1a863dc6daf6ab093c58bc5d7e5d36|postgres,authenticated
+api.form_validate(p_tenant_id uuid, p_title jsonb, p_languages text[], p_definition jsonb)|f|s|search_path=""|postgres|4aef18d8226eaa167c706cfcc25b11fa|postgres,authenticated
+api.form_version_get(p_template_id uuid, p_version integer)|f|s|search_path=""|postgres|89ecc3aece9e9e4041af0c0c15412611|postgres,authenticated
+api.inspection_reassign(p_id uuid, p_expected_revision integer, p_membership_id uuid)|t|v|search_path=""|postgres|6e16aa9bb5ad08745ba48b80e09fc359|postgres,authenticated
+api.inspection_resubmit(p_id uuid, p_expected_revision integer, p_reply text)|f|v|search_path=""|postgres|b6e684da54a6347ab5306db3cf8ecc84|postgres,authenticated
+api.inspection_review_decide(p_id uuid, p_expected_revision integer, p_decision text, p_reason text, p_flagged_question_ids text[])|f|v|search_path=""|postgres|d91f3fee005581942a333f734145bc05|postgres,authenticated
+api.inspection_sync(p_ops jsonb)|f|v|search_path=""|postgres|d4fefd05ef3d79815db46b85a17da6a3|postgres,authenticated
+api.invoice_usage_event(p_usage_event_id uuid, p_invoice_id uuid, p_description text)|t|v|search_path=""|postgres|b7c397b60ecb108a8219b5b91ce880d7|postgres,service_role
+api.issue_entitlement_grant(p_tenant_id uuid, p_module_key text, p_feature_key text, p_membership_id uuid, p_starts_at timestamp with time zone, p_expires_at timestamp with time zone, p_reason text, p_billing_treatment text, p_currency character, p_unit_price_minor bigint, p_quota numeric)|t|v|search_path=""|postgres|b03ce43be76a91aba9c1a8f1e095471a|postgres,authenticated
+api.list_invitations(p_tenant_id uuid, p_status text, p_limit integer)|t|s|search_path=""|postgres|91d189f99c08fb5d1a0b8c847844dec8|postgres,authenticated
+api.list_my_entitlements(p_tenant_id uuid)|t|s|search_path=""|postgres|11d3d1aae5f777034cd8234d5268796f|postgres,authenticated
+api.list_permission_catalog()|t|s|search_path=""|postgres|3706f507f980f8956bd1bfc11c10ea86|postgres,authenticated
+api.manage_subowner(p_user_id uuid, p_active boolean)|t|v|search_path=""|postgres|e127ae9ce67945a3fc133ea9cf457444|postgres,authenticated
+api.member_effective_access(p_tenant_id uuid, p_membership_id uuid)|t|s|search_path=""|postgres|69bba06333bbc3f2aa95368acd322c40|postgres,authenticated
+api.membership_restore_report(p_tenant_id uuid, p_membership_id uuid)|t|s|search_path=""|postgres|176284e083ebb54a7d9cb32c3061971d|postgres,authenticated
+api.my_platform_permissions()|t|v|search_path=""|postgres|d28e560bb5b753924fca1aeb10ea09b7|postgres,authenticated
+api.platform_create_company(p_name text, p_industry_label text)|t|v|search_path=""|postgres|e13b8e6bcfc1ae4953550edaf946e3f1|postgres,authenticated
+api.platform_create_invitation(p_tenant_id uuid, p_email text, p_name text, p_level text, p_ttl interval, p_decisions jsonb, p_reason text)|t|v|search_path=""|postgres|ccbb25232297fc6944e971abca2f5621|postgres,authenticated
+api.platform_list_companies(p_limit integer, p_offset integer)|t|v|search_path=""|postgres|3acbd4b89985b107729f1635cb70221f|postgres,authenticated
+api.platform_operator_roster(p_limit integer, p_offset integer)|t|v|search_path=""|postgres|9d336f34c32728ea24ce813841e3e9a6|postgres,authenticated
+api.platform_read_company(p_tenant_id uuid, p_resource text, p_limit integer, p_offset integer)|t|v|search_path=""|postgres|a60e637a7867735aa6248dec1693d6be|postgres,authenticated
+api.platform_rename_tenant(p_tenant_id uuid, p_name text, p_reason text)|t|v|search_path=""|postgres|f28e4a3a6f92b53050d1946a10e5778a|postgres,authenticated
+api.platform_revoke_member_entitlement(p_grant_id uuid, p_reason text)|t|v|search_path=""|postgres|2a97c9f5aaff59e3ba1cec4041f4e499|postgres,authenticated
+api.platform_set_member_decision(p_tenant_id uuid, p_membership_id uuid, p_permission_key text, p_choice text, p_reason text, p_scope_kind text, p_site_id uuid, p_org_unit_id uuid, p_ends_at timestamp with time zone, p_can_read boolean, p_can_write boolean)|t|v|search_path=""|postgres|a294fd100c21e79b303d936f4915c8f5|postgres,authenticated
+api.platform_set_member_entitlement(p_tenant_id uuid, p_membership_id uuid, p_module_key text, p_feature_key text, p_reason text, p_can_use boolean, p_can_delegate boolean, p_starts_at timestamp with time zone, p_expires_at timestamp with time zone)|t|v|search_path=""|postgres|c2ccb13d7e78524859b4b82c2bc903ab|postgres,authenticated
+api.platform_set_membership_status(p_tenant_id uuid, p_membership_id uuid, p_status text, p_reason text)|t|v|search_path=""|postgres|5107622b453fb6f09d34187612b5f8a7|postgres,authenticated
+api.platform_set_tenant_status(p_tenant_id uuid, p_status text, p_reason text)|t|v|search_path=""|postgres|63ad987f3d5d82863679ba763866a468|postgres,authenticated
+api.platform_subowner_permissions(p_user_id uuid)|t|v|search_path=""|postgres|8de44086606cb4ed7b2042a9005b6a10|postgres,authenticated
+api.preview_invitation(p_token text)|t|s|search_path=""|postgres|6ca16f49094491ce2407e46764e94667|postgres,anon,authenticated
+api.publish_plan(p_plan_key text, p_version integer, p_name text, p_currency character, p_price_minor bigint, p_entitlements jsonb)|t|v|search_path=""|postgres|b9b103b6ed1d2701ac7e50ba7abfda54|postgres,authenticated
+api.publish_role_version(p_tenant_id uuid, p_role_id uuid, p_permissions jsonb, p_reason text)|t|v|search_path=""|postgres|7de30429bae601a52914685e626f8a16|postgres,authenticated
+api.record_feature_usage(p_tenant_id uuid, p_membership_id uuid, p_feature_key text, p_idempotency_key text, p_quantity numeric, p_usage_unit text, p_metadata jsonb)|t|v|search_path=""|postgres|bd51ed7c8e5dd2d7a08759734e896067|postgres,service_role
+api.review_delegation(p_tenant_id uuid, p_envelope_id uuid, p_action text, p_new_ends_at timestamp with time zone, p_reason text)|t|v|search_path=""|postgres|51c635ac357f6abdbb91c1aefaba1238|postgres,authenticated
+api.revoke_delegated_entitlement(p_grant_id uuid, p_reason text)|t|v|search_path=""|postgres|8b1d927d940481bd4133ce2363d8e894|postgres,authenticated
+api.revoke_delegation(p_tenant_id uuid, p_envelope_id uuid, p_reason text)|t|v|search_path=""|postgres|8e09871c905541224c4381decbf855e8|postgres,authenticated
+api.revoke_entitlement_grant(p_grant_id uuid, p_reason text)|t|v|search_path=""|postgres|f39b67427d77560995f9f0719df3dd06|postgres,authenticated
+api.revoke_invitation(p_invitation_id uuid, p_reason text)|t|v|search_path=""|postgres|901b47bef2d25170c1515c019f6dd08b|postgres,authenticated
+api.revoke_permission_action(p_tenant_id uuid, p_action_id uuid, p_reason text)|t|v|search_path=""|postgres|6189065339975c80f2f8f6e99a1b98b9|postgres,authenticated
+api.revoke_role_assignment(p_tenant_id uuid, p_assignment_id uuid, p_reason text)|t|v|search_path=""|postgres|adeffa19170eb5752aa33b89801c7d45|postgres,authenticated
+api.schedule_cancel(p_id uuid, p_expected_revision integer, p_reason text)|t|v|search_path=""|postgres|4ef0148262b2290a5cec0df9583cb8c3|postgres,authenticated
+api.schedule_create(p_tenant_id uuid, p_site_id uuid, p_template_id uuid, p_title text, p_frequency text, p_interval integer, p_start_date date, p_end_date date, p_timezone text, p_due_after_days integer, p_inspector_membership_id uuid, p_reviewer_membership_id uuid)|t|v|search_path=""|postgres|5d1e586846fd6e218c9a39a31642e913|postgres,authenticated
+api.schedule_generate_run(p_schedule_id uuid)|t|v|search_path=""|postgres|de840bdb6093dbd780083d6354e8d6af|postgres,service_role
+api.schedule_reassign(p_id uuid, p_expected_revision integer, p_membership_id uuid)|t|v|search_path=""|postgres|226d19e08920e659b9be35545a193e6e|postgres,authenticated
+api.schedule_upgrade(p_id uuid, p_expected_revision integer)|t|v|search_path=""|postgres|88feaece7d27ceecf1be95e74b7ffe52|postgres,authenticated
+api.set_default_permission_profile(p_tenant_id uuid, p_role_family text, p_profile_name text, p_permissions jsonb, p_target_mode text, p_target_membership_ids uuid[], p_reason text)|t|v|search_path=""|postgres|f7d6531f3b40abb6a11d361fb9cce47f|postgres,authenticated
+api.set_default_permission_profile(p_tenant_id uuid, p_role_family text, p_profile_name text, p_permissions jsonb, p_target_mode text, p_target_membership_ids uuid[], p_reason text, p_source_delegation_id uuid)|t|v|search_path=""|postgres|a7e7c93764bb895666e02997835fd3ee|postgres,authenticated
+api.set_entitlement_grant_status(p_grant_id uuid, p_status text, p_reason text)|t|v|search_path=""|postgres|dd41a41c0809bc8776d773d70d420c31|postgres,authenticated
+api.set_feature_enabled(p_feature_key text, p_enabled boolean)|t|v|search_path=""|postgres|cc088b8b7108d97203f8be6f507fc0cc|postgres,authenticated
+api.set_member_permission_decision(p_tenant_id uuid, p_membership_id uuid, p_permission_key text, p_decision text, p_scope_kind text, p_site_id uuid, p_org_unit_id uuid, p_task_kind text, p_task_id uuid, p_can_read boolean, p_can_write boolean, p_ends_at timestamp with time zone, p_exception_kind text, p_reason text)|t|v|search_path=""|postgres|a2d38b6b9d1fbb8d51e9a295c535f580|postgres,authenticated
+api.set_membership_status(p_tenant_id uuid, p_membership_id uuid, p_status text, p_actor_user_id uuid, p_reason text)|t|v|search_path=""|postgres|da54be65295adf35eaf171626331fdf5|postgres,service_role
+api.set_module_enabled(p_module_key text, p_enabled boolean)|t|v|search_path=""|postgres|c79ff93139467bfd21a2586adec8b2a0|postgres,authenticated
+api.set_permission_action(p_tenant_id uuid, p_membership_id uuid, p_permission_key text, p_action text, p_decision text, p_scope_kind text, p_site_id uuid, p_org_unit_id uuid, p_task_kind text, p_task_id uuid, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_reason text)|t|v|search_path=""|postgres|591279162c2aa61ac4f3f7bdc693c22f|postgres,authenticated
+api.set_subowner_platform_permission(p_user_id uuid, p_permission_key text, p_granted boolean, p_reason text)|t|v|search_path=""|postgres|7967869c8bc254e0d4c92ed70860943f|postgres,authenticated
+api.set_superadmin_capability_limit(p_tenant_id uuid, p_membership_id uuid, p_capability_key text, p_can_use boolean, p_can_delegate boolean, p_reason text)|t|v|search_path=""|postgres|f6f0097e0b4238f8d5040497a7761d8a|postgres,authenticated
+api.update_subscription_status(p_subscription_id uuid, p_status text)|t|v|search_path=""|postgres|14460165555f2ba607705916e8aec9bd|postgres,authenticated
+private.accept_invitation_core(p_token text, p_auth_user_id uuid)|t|v|search_path=""|postgres|cc92f28c6f953f2c57eceac430d200d1|postgres
+private.admin_can_read_employee_member(p_tenant_id uuid, p_membership_id uuid)|t|s|search_path=""|postgres|24f12ca3a863a1b757d789da4c2a8365|postgres,authenticated
+private.advance_permission_profile_cursor()|t|v|search_path=""|postgres|1bc210afc4b2749d53fd6dbc4462a9f8|postgres
+private.apply_inspection_review()|t|v|search_path=""|postgres|70b67556d41663c08b9377e9dd8aabc4|postgres
+private.apply_invitation_initial_access()|t|v|search_path=""|postgres|a8f108370acd5b7e52888fa78caede35|postgres
+private.apply_invitation_phase1_defaults()|t|v|search_path=""|postgres|55532066e60ea8e9f4ae9403b6af460a|postgres
+private.assert_action_delegable(p_tenant uuid, p_permission text, p_action text, p_site uuid, p_org uuid)|t|v|search_path=""|postgres|04ba1a3f6bf447e092583ecf8919a0ef|postgres
+private.assert_permission_grantable(p_tenant uuid, p_permission text, p_write boolean, p_site uuid, p_org uuid, p_task_kind text, p_task uuid)|t|v|search_path=""|postgres|420e2c66ff33bf8a0b95325859ab6434|postgres
+private.audit_form_status()|t|v|search_path=""|postgres|b49760b23dbca5d2ae25094f34c7daee|postgres
+private.audit_people_row_change()|t|v|search_path=""|postgres|27890d94dec1b615dd49fe35312aba8c|postgres
+private.audit_row_change()|t|v|search_path=""|postgres|aa513b11138369e3afc918c98d7f0ac2|postgres
+private.before_user_created_hook(event jsonb)|t|s|search_path=""|postgres|309d04a0b091c2ffa836b161fba6e473|postgres
+private.bootstrap_platform_owner(p_user_id uuid)|t|v|search_path=""|postgres|e31739466c3caa6fedb880d4ef8fbde7|postgres
+private.can_access_core(p_tenant_id uuid, p_permission text, p_site_id uuid, p_write boolean)|t|s|search_path=""|postgres|966d016900e65fd7d6043875868be8e3|postgres,authenticated
+private.can_access_hse(p_tenant_id uuid, p_permission text, p_site_id uuid, p_write boolean, p_task_kind text, p_task_id uuid)|t|s|search_path=""|postgres|ad2a06e7c61a55e36db9d00848741a01|postgres,authenticated
+private.can_access_tenant(p_tenant_id uuid)|t|s|search_path=""|postgres|b11d37000cca3e8820e710b60319a0b2|postgres,authenticated
+private.can_manage_tenant(p_tenant_id uuid)|t|s|search_path=""|postgres|bef2021a49ac77e13ca8a15857754339|postgres,authenticated
+private.can_review_hse(p_tenant_id uuid, p_site_id uuid, p_task_id uuid, p_write boolean)|t|s|search_path=""|postgres|a363a3c8ed009ba97a3de5a1bd9f7913|postgres,authenticated
+private.capture_assignment_source()|t|v|search_path=""|postgres|26d511419cc8f5de191a65eab9c917d2|postgres
+private.capture_decision_source()|t|v|search_path=""|postgres|eed4bf41af2722f9b4f9d79bc42c4643|postgres
+private.capture_default_source()|t|v|search_path=""|postgres|b925502ab1e34b97fe10d5351d0aa9f3|postgres
+private.clear_role_tenant_origin_on_engagement_end()|t|v|search_path=""|postgres|c57693fa0a707b82ca079328e87f949c|postgres
+private.clear_role_tenant_origin_on_membership_change()|t|v|search_path=""|postgres|d6320d334c68164df9df53967adf6b6b|postgres
+private.current_membership_id(p_tenant_id uuid)|t|s|search_path=""|postgres|e3728945df5d414e1c440571d65e435d|postgres,authenticated
+private.decision_source_valid(p_envelope uuid, p_tenant uuid)|t|s|search_path=""|postgres|fd60dfa515464646c21dc41c7a3dc20a|postgres
+private.deny_locked_for(p_decision_id uuid, p_actor uuid)|t|s|search_path=""|postgres|2ac3a83effc3edff7841f4a3129f8380|postgres
+private.entitlement_grant_live(p_grant_id uuid)|t|s|search_path=""|postgres|854212c75abc092c89ea4c9801f417c5|postgres
+private.evidence_allow_unscanned()|f|i|search_path=""|postgres|3ab0d7f01cf01c94c66d65befa4bd505|postgres
+private.evidence_clean_name(p_name text)|f|i|search_path=""|postgres|f1359cc85d4dff4bc233965d3d5e279f|postgres
+private.evidence_ext_class(p_ext text)|f|i|search_path=""|postgres|923738d00880d2503c2e7e0250c267b2|postgres
+private.evidence_file_max_bytes()|f|i|search_path=""|postgres|ad2f70a73032e4c6afd107895e289460|postgres
+private.evidence_inspection_max_bytes()|f|i|search_path=""|postgres|db41706f9ad8fb1812e2fe40a34810c7|postgres
+private.evidence_intake_rules()|t|v|search_path=""|postgres|841f263dd196c9d38c4b2442a2cc23a1|postgres
+private.evidence_is_archive(p_ext text)|f|i|search_path=""|postgres|08d296ba17dce7b027db7d1fd8648eda|postgres
+private.evidence_is_blocked(p_ext text)|f|i|search_path=""|postgres|b57f1977c2fd08a2b6d9c7ea4d5ce1be|postgres
+private.evidence_max_files()|f|i|search_path=""|postgres|8213c84da99ee70b785946aef7eb4ae4|postgres
+private.evidence_pending_ttl()|f|i|search_path=""|postgres|55f626c4384ee7e7b6a62f00a8121935|postgres
+private.evidence_photo_max_bytes()|f|i|search_path=""|postgres|6ce37e4f32f52a8fa8f713c71b75d29d|postgres
+private.fill_role_permission_tenant()|t|v|search_path=""|postgres|1d1ceb8233e07497bc01cc06cb0c75f4|postgres
+private.form_condition_matches(p_rule jsonb, p_answer jsonb, p_source_type text)|f|i|search_path=""|postgres|978174627848de3c43df8c142c02249e|postgres,authenticated
+private.form_err(p_code text, p_question_id text, p_detail text)|f|i|search_path=""|postgres|73f4683ffe40bce4a015d0a62343129d|postgres,authenticated
+private.form_field_types()|f|i|search_path=""|postgres|f89e0e601b49a464334350c7e3e3bf0a|postgres,authenticated
+private.form_hash(p_snapshot jsonb)|f|i|search_path=""|postgres|7590fbf8aeb3ba34f2e18e916bdcda9d|postgres,authenticated
+private.form_is_empty(p_value jsonb)|f|i|search_path=""|postgres|db957be3a79e5382196d2bfec5e9e51d|postgres,authenticated
+private.form_lock(p_id uuid, p_expected_revision integer)|f|v|search_path=""|postgres|b7eccbeb3891e1fba10e774e0f1d2ae6|postgres,authenticated
+private.form_num(p text)|f|i|search_path=""|postgres|a903e14b6d6f45bad5b152228745852d|postgres,authenticated
+private.form_reason_enough(p_text text)|t|i|search_path=""|postgres|4ed7cf122efcda6d677684300139e86e|postgres,authenticated
+private.form_reason_len(p_text text)|f|i|search_path=""|postgres|8fa6ee05f6ec318fa0723268f60a0711|postgres,authenticated
+private.form_runnable_types()|f|i|search_path=""|postgres|4de532d3d788578e9c189a66a904b38f|postgres,authenticated
+private.form_session_user()|f|s|search_path=""|postgres|8a009d2f3ff7bfb658eb78489092c935|postgres,authenticated
+private.form_snapshot(p_id uuid)|t|s|search_path=""|postgres|acdcca3a5a5b240ba735841b1d80bcf3|postgres
+private.form_version_published()|t|v|search_path=""|postgres|7b9c71dde1c4b7e9bba639a284462a3a|postgres
+private.form_visibility(p_definition jsonb, p_answers jsonb)|f|i|search_path=""|postgres|2bfaa7637166a2f32ebb835f076a18e9|postgres,authenticated
+private.functional_action_allowed(p_tenant uuid, p_membership uuid, p_permission text, p_action text, p_site uuid, p_org uuid, p_task_kind text, p_task uuid)|t|s|search_path=""|postgres|bf2748736c925b38e71c3542bef99ff2|postgres
+private.guard_action_composition_authority()|t|v|search_path=""|postgres|42613b68eba83c16ed3113fe1445eab2|postgres
+private.guard_action_history()|t|v|search_path=""|postgres|a2e70e23bc194d3c9407a899e57cd380|postgres
+private.guard_action_update()|t|v|search_path=""|postgres|e0da98f301a11b8b24182f5d6f273d50|postgres
+private.guard_assigned_role_authority()|t|v|search_path=""|postgres|cd52308f851cdd3620febd9103d6b3db|postgres
+private.guard_audit_immutable()|f|v|search_path=""|postgres|a73b562105050c48bfc160d657b3fb87|postgres
+private.guard_decision_authority()|t|v|search_path=""|postgres|ded5c8db35e75b837c457d5dbb114b4d|postgres
+private.guard_delegation_envelope()|t|v|search_path=""|postgres|bd36429f85d0859b28e330dc2bd6c95d|postgres
+private.guard_delegation_review_immutable()|f|v|search_path=""|postgres|9230b47719a15c9e3f219fa3531463dd|postgres
+private.guard_entitlement_grant_lifecycle()|f|v|search_path=""|postgres|da9aa6144697bc0b2f81dbb161aad0f8|postgres
+private.guard_evidence_final()|f|v|search_path=""|postgres|ffb96f4770edca775b32dbe50d2a5efd|postgres
+private.guard_evidence_status()|f|v|search_path=""|postgres|7add08e2e1f0f8922bf979add3f0fb2d|postgres
+private.guard_form_template_write()|t|v|search_path=""|postgres|70262b5b57f5366da6925638183cab75|postgres
+private.guard_form_version_insert()|t|v|search_path=""|postgres|dcc6eccba0c211a9ffcf6f7938bdfd23|postgres
+private.guard_functional_role_permissions()|t|v|search_path=""|postgres|046e2d8956bca28406c79426a0a52f81|postgres
+private.guard_immutable_fields()|f|v|search_path=""|postgres|4dc04abd7e329198dd30fe0841656a4f|postgres
+private.guard_inspection_insert()|t|v|search_path=""|postgres|899db6e8fa7ab0ec61b6fcc065c24fc8|postgres
+private.guard_inspection_review_rules()|t|v|search_path=""|postgres|9366a84f3827147d35ae8f843ef1057f|postgres
+private.guard_inspection_update()|t|v|search_path=""|postgres|8389ecae750ff2bf1cce76d675f73dc5|postgres
+private.guard_membership_identity()|f|v|search_path=""|postgres|ea7816ba4ba26083d02c0e81a03861b1|postgres
+private.guard_membership_role_change()|t|v|search_path=""|postgres|93a08871740e8310927ee8fbf0eba977|postgres
+private.guard_membership_role_lifecycle()|f|v|search_path=""|postgres|03cdafac0527aaf7c84d5f6f7427b089|postgres
+private.guard_membership_role_scope_lifecycle()|f|v|search_path=""|postgres|6344d93db8ff9c446398b4ae2530a192|postgres
+private.guard_operator_membership_separation()|t|v|search_path=""|postgres|0b2130771398cd22e78b60edd1e0d0ab|postgres
+private.guard_org_unit_cycle()|t|v|search_path=""|postgres|77d3bf0956b5213d50e039b8c83b6480|postgres
+private.guard_people_membership_link()|t|v|search_path=""|postgres|59f0714f650d7aaae99f376873d28ceb|postgres
+private.guard_permission_profile_immutability()|f|v|search_path=""|postgres|1d7278ce56678db70367ccb4b65d1dde|postgres
+private.guard_person_engagement_site_org()|t|v|search_path=""|postgres|5bdf57e8f5754bb12a39cada22485c77|postgres
+private.guard_profile_append()|t|v|search_path=""|postgres|d9f99a44340ae4a9a562e36585807abf|postgres
+private.guard_profile_permission_authority()|t|v|search_path=""|postgres|8c764c296e4ac718c6331fa3be07e531|postgres
+private.guard_role_assignment_identity()|f|v|search_path=""|postgres|f738c9f353b450a18c11583df7ee469d|postgres
+private.guard_role_binding_authority()|t|v|search_path=""|postgres|fe1e7434cc0bf3e5267b528d8cf5f8df|postgres
+private.guard_role_family_change()|t|v|search_path=""|postgres|331a1f47d0bd692991b8e1e16d815f1b|postgres
+private.guard_role_identity()|f|v|search_path=""|postgres|f59df7068a339007b725d25137fb2a4d|postgres
+private.guard_role_scope_row_authority()|t|v|search_path=""|postgres|ff3042941b15ac05c2276010c6b9fb10|postgres
+private.guard_role_version_content()|t|v|search_path=""|postgres|8a4961558a794d9a1b1d2c7c8da75086|postgres
+private.guard_site_engagement_org_reassignment()|t|v|search_path=""|postgres|6f2a4d65eb64fa922d49450d78673038|postgres
+private.guard_superadmin_target_rows()|f|v|search_path=""|postgres|557cbd6b2b1d420f95f50058cd595955|postgres
+private.guard_tenant_id_change()|f|v|search_path=""|postgres|f417d175b9425eff053aa2abf2e1fb97|postgres
+private.guard_tenant_id_immutable()|f|v|search_path=""|postgres|861120eb502fc796c0794ce2f7036837|postgres
+private.has_feature_entitlement(p_tenant_id uuid, p_membership_id uuid, p_feature_key text)|t|s|search_path=""|postgres|45e32e58a77b22e614a0ec57ca3fc5dd|postgres
+private.has_hse_permission(p_tenant_id uuid, p_membership_id uuid, p_permission text, p_site_id uuid, p_write boolean, p_task_kind text, p_task_id uuid)|t|s|search_path=""|postgres|51fd337331ce7e2978eb27b5de43e103|postgres
+private.has_member_module_entitlement(p_tenant uuid, p_membership uuid, p_module text)|t|s|search_path=""|postgres|7bac809e87c635b9f2216d17da1b0805|postgres
+private.has_module_entitlement(p_tenant_id uuid, p_module_key text)|t|s|search_path=""|postgres|e94dbf2f66a2df40b4b6d368ca9f70b6|postgres
+private.initialize_subowner_permissions()|t|v|search_path=""|postgres|eeffb062e0b0c42dfdab97aee49932ac|postgres
+private.insert_invitation(p_tenant_id uuid, p_email text, p_name text, p_level text, p_ttl interval, p_decisions jsonb, p_reason text, p_origin text, p_actor uuid)|t|v|search_path=""|postgres|6c6ffffa59412dfa54648c2109ac49d4|postgres
+private.inspection_chain(p_snapshot jsonb)|f|i|search_path=""|postgres|a65f73d828a78cd4901c754b2db78c95|postgres,authenticated
+private.inspection_evaluate(p_definition jsonb, p_answers jsonb, p_strict boolean)|f|i|search_path=""|postgres|275f4af22d9d563533479b9c28b59827|postgres,authenticated
+private.inspection_finish_on_retired_allowed()|f|i|search_path=""|postgres|36788f88936cdaeac7d5e519c67d3b33|postgres,authenticated
+private.inspection_history_write()|t|v|search_path=""|postgres|5bf8d7ac45abd411baa5277fe34c90b3|postgres
+private.inspection_norm(p_answers jsonb)|f|i|search_path=""|postgres|ae619c7bfa4469552188157a2be780d1|postgres,authenticated
+private.inspection_plan(p_old hse.inspections, p_new_answers jsonb)|t|s|search_path=""|postgres|046b3297ec3ea139adb4393b046058e0|postgres
+private.inspection_plan_for(p_tenant uuid, p_id uuid)|t|s|search_path=""|postgres|e859464950fedecd2a4f8a5357502b83|postgres,authenticated
+private.inspection_submit_apply(p_tenant uuid, p_id uuid, p_reply text, p_confirm text[])|f|v|search_path=""|postgres|67217253cf87103fd79814a7108d94cf|postgres,authenticated
+private.is_active_company_admin(p_tenant_id uuid)|t|s|search_path=""|postgres|714ed175da2e978cd1fbcda2c833386e|postgres,authenticated
+private.is_company_superadmin_of(p_tenant_id uuid)|t|s|search_path=""|postgres|70dd5d81fb12b9bf650d00503a010b7f|postgres
+private.is_platform_operator()|t|s|search_path=""|postgres|ea12ebdad4059cf1003b29c0c955c42b|postgres,authenticated
+private.is_platform_owner()|t|s|search_path=""|postgres|66e1a00df498d64ef19771c84133948d|postgres,authenticated
+private.legacy_global_hse_permission_allowed(p_tenant_id uuid, p_permission_key text, p_site_id uuid, p_write boolean, p_task_kind text, p_task_id uuid)|t|s|search_path=""|postgres|efebdf97775eeba2146af0c5f52a6ebf|postgres
+private.member_feature_state(p_tenant uuid, p_membership uuid, p_feature text)|t|s|search_path=""|postgres|c0da42c3714b2e168e317f048889cbf5|postgres
+private.member_module_state(p_tenant uuid, p_membership uuid, p_module text)|t|s|search_path=""|postgres|5c3ad7e42a0d7d0323fa7e27cb4725ae|postgres
+private.membership_access_digest(p_tenant uuid, p_membership uuid)|t|s|search_path=""|postgres|630c6729826577358d0e0625228b3274|postgres
+private.migration_runner_active()|f|s|search_path=""|postgres|6aabbaadf3a1fc2eb40b1e684907a0b9|postgres
+private.normalize_invitation_decisions(p_decisions jsonb)|t|s|search_path=""|postgres|7a1de862be4cc675d84c5775d6162915|postgres
+private.operator_decision_actor()|t|s|search_path=""|postgres|505d870b73be12acc045145ec0ea256a|postgres
+private.path_uuid(p_value text)|f|i|search_path=""|postgres|f80cddd0ddc0db9b043e7ca1d3fca298|postgres,authenticated
+private.people_delegation_allows(p_tenant_id uuid, p_actor_membership uuid, p_capability text, p_target_membership uuid, p_site_id uuid, p_org_unit_id uuid)|t|s|search_path=""|postgres|be145ad94bb2d7e30c4768303b073098|postgres
+private.people_scope_allowed(p_tenant_id uuid, p_membership_id uuid, p_site_id uuid, p_org_unit_id uuid)|t|s|search_path=""|postgres|810cee3967a9b19fb0e5bcb7d931fff8|postgres,service_role
+private.personal_feature_delegable(p_tenant uuid, p_membership uuid, p_permission text)|t|s|search_path=""|postgres|9ccba487824c8bf482153fcfa05575eb|postgres
+private.phase1_can_manage(p_tenant_id uuid, p_capability text, p_target_membership uuid, p_site_id uuid, p_org_unit_id uuid)|t|s|search_path=""|postgres|c17b6abe816c8b802ae5afbb643bc1f8|postgres
+private.phase1_membership(p_tenant_id uuid)|t|s|search_path=""|postgres|b52ed6d4c630b3f68801698940abab24|postgres,authenticated,service_role
+private.phase1_permission_allowed(p_tenant_id uuid, p_permission_key text, p_site_id uuid, p_org_unit_id uuid, p_write boolean, p_task_kind text, p_task_id uuid)|t|s|search_path=""|postgres|a00516de89565635784dd7254c69b31d|postgres,authenticated,service_role
+private.platform_aal_ok()|t|s|search_path=""|postgres|b4fa3dfcc37ad378c04ca1a2078717db|postgres
+private.platform_permission_allowed(p_key text, p_actor uuid)|t|s|search_path=""|postgres|15438b902ac7653360875628d9d4bb32|postgres
+private.platform_security_settings_audit()|t|v|search_path=""|postgres|70c50eee879fa2e0c534974c7b3f1339|postgres
+private.platform_security_settings_guard()|t|v|search_path=""|postgres|47288e77e15cf49c7a2d96f1341f201b|postgres
+private.record_action_status()|t|v|search_path=""|postgres|4bd9f54514e3668b1718c5acd08a22b2|postgres
+private.record_person_engagement_event()|t|v|search_path=""|postgres|b71c7b82c99429d97610460e3d745881|postgres
+private.reject_person_engagement_event_mutation()|f|v|search_path=""|postgres|84053b8763c502ba0e8754fdb3f8868d|postgres
+private.request_actor_id()|f|s|search_path=""|postgres|3f988d1318b608634b80e50ccadf8627|postgres,authenticated,service_role
+private.reset_contract_authorizations()|t|v|search_path=""|postgres|3d0051d4b83d79a9bcad2e03e8820732|postgres
+private.reset_membership_authorizations_on_reactivation()|t|v|search_path=""|postgres|f40d098324dcaf55fc6b9bb6e3f5f198|postgres
+private.restore_membership_access(p_tenant uuid, p_membership uuid, p_snap uuid, p_actor uuid)|t|v|search_path=""|postgres|adc5863ddcfc8d3cd633e47fa9c7397f|postgres
+private.revoke_delegation_tree(p_tenant_id uuid, p_envelope_id uuid, p_actor_user_id uuid, p_reason text, p_suspended boolean)|t|v|search_path=""|postgres|8d8f1dc921d2a5331686148578c7963e|postgres
+private.revoke_delegations_on_engagement_end()|t|v|search_path=""|postgres|716786d78f4ba32ed6f9a43cc2793abf|postgres
+private.revoke_delegations_on_membership_change()|t|v|search_path=""|postgres|2ad9d35ba4d4848d33ae58e68d18ac1c|postgres
+private.revoke_delegations_on_tenant_suspend()|t|v|search_path=""|postgres|97f154c7473e7472a7c2e1f2e2c91384|postgres
+private.role_tenant_restore_blocker(p_id uuid)|t|s|search_path=""|postgres|29850de5f6473d6024f9461a6001155b|postgres
+private.schedule_dates(p_frequency text, p_interval integer, p_start date, p_end date, p_from date, p_until date)|f|i|search_path=""|postgres|a7f858019e252d941638b3054487900c|postgres
+private.schedule_draft_untouched(p_tenant_id uuid, p_inspection_id uuid)|t|s|search_path=""|postgres|15c2e7c7cee75f00c66d7d4e24f98595|postgres
+private.schedule_generate(p_until date, p_schedule_id uuid)|t|v|search_path=""|postgres|0d40b9232a40c8b350b9e2b976f729ee|postgres,service_role
+private.schedule_reason_ok(p_reason text)|f|i|search_path=""|postgres|5b02f24cae77ac26dadf068a5f589f51|postgres
+private.scope_matches(p_kind text, p_site uuid, p_org uuid, p_task_kind text, p_task uuid, q_site uuid, q_org uuid, q_task_kind text, q_task uuid)|f|i|search_path=""|postgres|f28846c4c067fbbb3dedba84d4099e88|postgres
+private.seal_profile_application()|t|v|search_path=""|postgres|0364871dfd3606f873e02dbf1c9b4a0b|postgres
+private.set_platform_aal2_required(p_enabled boolean, p_reason text)|t|v|search_path=""|postgres|4ebe1f1375454d9de8f034f0b60647d4|postgres
+private.spent_signup_tokens_in_user_metadata()|t|s|search_path=""|postgres|1f27659bf9889a40d80247a9852f4ac7|postgres
+private.superadmin_limited(p_tenant_id uuid, p_membership_id uuid, p_key text)|t|s|search_path=""|postgres|155431b22797d3d3ffb6ba6604f7ea09|postgres
+private.superadmin_target_blocked(p_tenant_id uuid, p_membership_id uuid)|t|s|search_path=""|postgres|38ca6d312077b1d7c874d4bfbc68e4b1|postgres
+private.supervisor_context_allowed(p_tenant uuid, p_engagement uuid, p_action text)|t|s|search_path=""|postgres|62f73e57805e57f4df894e6376f00f22|postgres
+private.suspend_envelope_decisions()|t|v|search_path=""|postgres|0871463311931c5466ffb61b17ccf135|postgres
+private.sync_apply_findings(p_tenant uuid, p_inspection uuid, p_findings jsonb, p_remove jsonb, p_confirmed text[], p_def jsonb)|t|v|search_path=""|postgres|7b1ad3a459c7780e8c928ec16e0c1c0e|postgres,authenticated
+private.sync_apply_op(p_op jsonb)|f|v|search_path=""|postgres|0abde12c46007dc8b82162f6ae8cea7b|postgres,authenticated
+private.sync_finding_questions(p_tenant uuid, p_inspection uuid)|t|s|search_path=""|postgres|e17420e44d8ab7330b3a168b1bbe43c4|postgres,authenticated
+private.sync_log(p_tenant uuid, p_op uuid, p_type text, p_inspection uuid, p_hash text, p_result jsonb, p_device timestamp with time zone, p_skew integer)|t|v|search_path=""|postgres|9891973e9def303f5d2de4b6ac4488f0|postgres,authenticated
+private.sync_save_evaluation(p_tenant uuid, p_inspection uuid, p_revision integer, p_dropped jsonb, p_confirmed text[], p_score jsonb)|t|v|search_path=""|postgres|f259614986163ac19d486ce3b20a2664|postgres,authenticated
+private.take_membership_suspension_snapshot()|t|v|search_path=""|postgres|1dcc7901d9c011e60de1520c46cb733f|postgres
+private.template_title(p_tenant_id uuid, p_template_id uuid)|t|s|search_path=""|postgres|ff7a6ac830fc60e08de57705afacb012|postgres,authenticated
+private.touch_updated_at()|f|v|search_path=""|postgres|98689d408f8591b037abaabe28945dfe|postgres
+private.valid_specific_override(p_tenant uuid, p_membership uuid, p_permission text, p_site uuid, p_org uuid, p_task_kind text, p_task uuid)|t|s|search_path=""|postgres|c7968a8f1a9d5083bd78bcbd7fa520ff|postgres
+private.validate_assignment_source_scope()|t|v|search_path=""|postgres|365a812c4f1accac166dd964affe1da3|postgres
+private.validate_catalog_actions()|t|v|search_path=""|postgres|311b11f938c98a275591c98855fc481c|postgres
+private.validate_evidence_link()|t|v|search_path=""|postgres|c467086de79c3cdb210918d679d8f1df|postgres
+private.validate_form_definition(p_title jsonb, p_languages text[], p_definition jsonb)|f|v|search_path=""|postgres|0d13145bfed92db17c8bff633a503bee|postgres,authenticated
+private.validate_form_definition_base(p_title jsonb, p_languages text[], p_definition jsonb)|f|s|search_path=""|postgres|619ecfa025da6185a8ffe59633d71210|postgres,authenticated
+private.validate_member_task_permission()|t|v|search_path=""|postgres|62b1a2f214d33a0643c93b8346264708|postgres
+private.validate_membership_permission_profile()|t|v|search_path=""|postgres|255c78aa721c9201a97e33377eaeb9c4|postgres
+private.validate_membership_role()|t|v|search_path=""|postgres|61aa07e94a21f9918e51df964debcde8|postgres
+private.validate_membership_role_scope()|t|v|search_path=""|postgres|43b8cd70e920b7b9b3e98c7cceaa0c3b|postgres
+private.validate_role_permission_scope()|t|v|search_path=""|postgres|53695df16d4847f560d7f3049566fc44|postgres
+private.validate_signup_invitation(p_email text, p_token text)|t|s|search_path=""|postgres|fee1aff39a30a6d0e7f501a74bd16955|postgres
+private.validate_subscription_item()|t|v|search_path=""|postgres|f253c2bdeadfdc95fb03f942a891af8d|postgres
+private.validate_task_assignment()|t|v|search_path=""|postgres|48992874652d56b72f848b0c9740c4dd|postgres
+private.wipe_membership_authorizations(p_tenant uuid, p_membership uuid, p_actor uuid)|t|v|search_path=""|postgres|06afe822dbad0026910c77b2c1b4a49d|postgres

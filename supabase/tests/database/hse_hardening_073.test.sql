@@ -1,7 +1,7 @@
 -- Final-stack test for the sync op (072 DRAFT). Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
 -- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
 begin;
-select extensions.plan(23);
+select extensions.plan(24);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -93,6 +93,7 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000990','answers','e4000000-0000-0000-0000-000000000960','h','{"status":"applied"}'::jsonb,null,null)::text$q$)),'ERR/22023/sync_log_row_invalid/H:','H11 a row without clientOpId in the result is refused');
 select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000990','frob','e4000000-0000-0000-0000-000000000960','h','{"clientOpId":"e5000000-0000-0000-0000-000000000990","status":"applied"}'::jsonb,null,null)::text$q$)),'ERR/22023/sync_log_row_invalid/H:','H12 an unknown op type is refused');
 select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000990','answers','e4000000-0000-0000-0000-000000000960','h','{"clientOpId":"e5000000-0000-0000-0000-000000000990","status":"zzz"}'::jsonb,null,null)::text$q$)),'ERR/22023/sync_log_row_invalid/H:','H13 a status other than applied or rejected is refused');
+select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000990','answers','e4000000-0000-0000-0000-000000000960','h','{"clientOpId":"e5000000-0000-0000-0000-000000000990"}'::jsonb,null,null)::text$q$)),'ERR/22023/sync_log_row_invalid/H:','H13b a row with no status at all is refused');
 select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000990','answers','e4000000-0000-0000-0000-000000000960','h','{"clientOpId":"e5000000-0000-0000-0000-000000000990","status":"applied"}'::jsonb,null,null)::text$q$)),'ok:','H14 a well formed row is accepted');
 reset role;
 insert into hse.sync_operations(tenant_id,client_op_id,user_id,op_type,inspection_id,payload_hash,result,reason) select 'e1000000-0000-0000-0000-00000000000a',gen_random_uuid(),'e0000000-0000-0000-0000-000000000005','answers','e4000000-0000-0000-0000-000000000960','h','{"status":"applied"}'::jsonb,null from generate_series(1,5000);

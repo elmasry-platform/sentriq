@@ -64,6 +64,7 @@ for fn in sorted(fcreated):
         if anon or pub: print('OPEN api function',oid,'anon',anon,'public',pub); bad+=1
         if au!=want_au: print('AUTH drift',oid,'expected',want_au,'actual',au); bad+=1
 print('api functions checked',len(fcreated))
+if os.environ.get("DUMPACL"): print("\n".join(sorted(fnacl)))
 print('triggers',len(trg),'policies',len(pol),'functions with explicit grants',len(fnacl),'differences',bad)
 sys.exit(1 if bad else 0)
 P
