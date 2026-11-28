@@ -1,7 +1,7 @@
 -- 077 (DRAFT): un-retire to Published on the same version, with history. Runs on a DB with 058..077 applied in order (final stack + 077). No embedded migration. Rolled back at the end.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(33);
+select extensions.plan(36);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -95,6 +95,17 @@ select extensions.is((select summary->>'event'||'/'||(summary->>'from')||'>'||(s
 select extensions.is((select (summary ? 'event')::text from audit.events where action_key='hse.form_templates.status.retired' and record_id=current_setting('t72.t')::uuid),'false','U13 the retire event keeps its old shape (no event key)');
 select extensions.is((select actor_user_id::text from audit.events where action_key='hse.form_templates.status.published' and record_id=current_setting('t72.t')::uuid and summary->>'event'='unretired'),'e0000000-0000-0000-0000-000000000002','U13b the history names the person who un-retired');
 select extensions.is((select private.schedule_generate(((now() at time zone 'UTC')::date + 45), current_setting('u77.s')::uuid)) > 0,true,'U14 after un-retire the generator makes drafts again for the same schedule');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select set_config('u77.x',(api.schedule_create('e1000000-0000-0000-0000-00000000000a','e3000000-0000-0000-0000-0000000000a1',current_setting('t72.t')::uuid,'U77x','daily',1,((now() at time zone 'UTC')::date + 1),null,'UTC',1,'e2000000-0000-0000-0000-000000000005',null))::jsonb->>'scheduleId',true);
+select api.schedule_cancel(current_setting('u77.x')::uuid,(select revision from hse.inspection_schedules where id=current_setting('u77.x')::uuid),'cancel before retire');
+select set_config('u77.c0',(select count(*)::text||'/'||count(*) filter (where cancelled)||'/'||max(cancelled_at)::text from hse.inspection_occurrences where schedule_id=current_setting('u77.x')::uuid),true);
+select api.form_set_status(current_setting('t72.t')::uuid,(select revision from hse.form_templates where id=current_setting('t72.t')::uuid),'retired','cancel cycle');
+select api.form_set_status(current_setting('t72.t')::uuid,(select revision from hse.form_templates where id=current_setting('t72.t')::uuid),'published');
+reset role;
+select private.schedule_generate(((now() at time zone 'UTC')::date + 60), null);
+select extensions.is((select count(*)::text||'/'||count(*) filter (where cancelled)||'/'||max(cancelled_at)::text from hse.inspection_occurrences where schedule_id=current_setting('u77.x')::uuid),current_setting('u77.c0'),'U14b a cancelled schedule: all its occurrences stay Cancelled (same count, same cancelled_at) after retire, un-retire and a generator run');
+select extensions.is((select count(*)::int from hse.inspection_occurrences where schedule_id=current_setting('u77.x')::uuid and cancelled),30,'U14c control: the cancelled schedule still has its 30 cancelled occurrences (not zero)');
+select extensions.is((select status from hse.inspection_schedules where id=current_setting('u77.x')::uuid),'cancelled','U14d the cancelled schedule is still cancelled');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.s72(($j$[{"clientOpId":"e5000000-0000-0000-0000-000000007702","op":"start","tenantId":"e1000000-0000-0000-0000-00000000000a","inspectionId":"e4000000-0000-0000-0000-000000007702","templateId":"$j$||current_setting('t72.t')::uuid::text||$j$","siteId":"e3000000-0000-0000-0000-0000000000a1","title":"J"}]$j$))),'applied/','U15 a new inspection can start again');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -113,7 +124,7 @@ select extensions.is((extensions.x($q$select api.form_set_status(current_setting
 select extensions.is((extensions.x($q$select api.form_set_status(current_setting('t72.t')::uuid,(select revision from hse.form_templates where id=current_setting('t72.t')::uuid),'retired','second retire')::text$q$)),'ok:','U22 retire again (second cycle)');
 select extensions.is((extensions.x($q$select api.form_set_status(current_setting('t72.t')::uuid,(select revision from hse.form_templates where id=current_setting('t72.t')::uuid),'archived','archive it')::text$q$)),'ok:','U23 retired -> archived is still possible');
 reset role;
-select extensions.is((select count(*)::int from audit.events where action_key='hse.form_templates.status.published' and record_id=current_setting('t72.t')::uuid and summary->>'event'='unretired'),2,'U24 two un-retire events are in the history (first cycle and U21)');
+select extensions.is((select count(*)::int from audit.events where action_key='hse.form_templates.status.published' and record_id=current_setting('t72.t')::uuid and summary->>'event'='unretired'),3,'U24 three un-retire events are in the history (first cycle, the cancel cycle and U21)');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select set_config('u77.w',api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"W","ar":"س"}','Safety',extensions.d62_1())::text,true);
 select api.form_submit_for_approval(current_setting('u77.w')::uuid,1,'w first');
