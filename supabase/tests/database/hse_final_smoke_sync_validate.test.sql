@@ -1,5 +1,6 @@
 -- Final-stack test for the sync op (072 DRAFT). Runs on a DB with 058..071 and 072 applied in order. It does NOT re-apply any migration: it tests the functions as the stack leaves them.
 -- It shows that a returned inspection works through api.inspection_sync (answers, submit with reply, return rule), that the stage lands right, and that findings still work. Rolled back at the end.
+-- NOTE: Y18 and Y19 assert the 073 stack. On the 072 stack alone (no 073) exactly these two differ.
 begin;
 select extensions.plan(36);
 grant usage on schema extensions to anon, authenticated, service_role;
@@ -117,8 +118,8 @@ reset role;
 select extensions.is(((select string_agg(proname||':'||n,',' order by proname) from (select proname,count(*) n from pg_proc where pronamespace='private'::regnamespace and proname in ('sync_log','sync_apply_op') group by proname) z)),'sync_apply_op:1,sync_log:1','Y16 exactly one signature of sync_log and one of sync_apply_op on the final stack');
 select extensions.is(((select count(*)::text from pg_proc p where p.pronamespace='private'::regnamespace and p.proname like 'sync\_%' and has_function_privilege('anon',p.oid,'execute'))),'0','Y17 anon cannot execute any sync helper');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
-select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000999','answers','e4000000-0000-0000-0000-000000000950','h','{"status":"applied"}'::jsonb,null,null)::text$q$)),'ok:','Y18 observation: an authenticated user can call sync_log directly (writes only a row for their own membership)');
+select extensions.is((extensions.x($q$select private.sync_log('e1000000-0000-0000-0000-00000000000a','e5000000-0000-0000-0000-000000000999','answers','e4000000-0000-0000-0000-000000000950','h','{"status":"applied"}'::jsonb,null,null)::text$q$)),'ERR/22023/sync_log_row_invalid/H:','Y18 on the 073 stack a direct sync_log call with a result that has no clientOpId is refused (on the 072 stack it is accepted)');
 reset role;
-select extensions.is(((select (user_id='e0000000-0000-0000-0000-000000000005')::text from hse.sync_operations where client_op_id='e5000000-0000-0000-0000-000000000999')),'true','Y19 that direct row is stored under the caller user id');
+select extensions.is(((select count(*)::text from hse.sync_operations where client_op_id='e5000000-0000-0000-0000-000000000999')),'0','Y19 so no row is stored for that op id (on the 072 stack one row is stored under the caller user id)');
 select * from extensions.finish();
 rollback;
