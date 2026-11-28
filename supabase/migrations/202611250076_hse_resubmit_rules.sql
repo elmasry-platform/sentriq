@@ -9,6 +9,7 @@
 -- (5) The baseline for findings and evidence is the state AT RETURN: stored in hse.inspection_history.state_snapshot on the 'returned' row (written by inspection_history_write). A finding added by the reviewer before the return is in the baseline.
 --     A file confirmed after the return and before the resubmit counts; a file confirmed after the resubmit is in the next return's snapshot. NULL snapshot (rows from before 076): the findings/evidence rule is skipped, answers only.
 -- Note: guard_inspection_update and inspection_submit_apply (062) still hold the old line (returned, noChange, reply under 10 characters: reply_required_when_unchanged). It is dead code under this migration: the plan raises resubmit_no_real_change first and noChange is never true. Those bodies are not changed here.
+-- Error detail (JSON array, one object): evidence_ref_invalid and evidence_ref_duplicate carry question_id and detail = the offending evidence id as text (the caller's own value); resubmit_no_real_change carries detail = comma separated unchanged flagged question ids.
 -- An id in a photo/file answer is compared by file content (sha256), and the same content twice in one array counts once.
 -- Rollback: 202611250076_hse_resubmit_rules.rollback.sql restores the 062/075 bodies; it DROPS the column state_snapshot (copy it out first: the snapshots are lost).
 alter table hse.inspection_history add column if not exists state_snapshot jsonb;
@@ -43,10 +44,10 @@ begin
       if v_elem !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
          or not exists (select 1 from hse.evidence_files e where e.id = v_elem::uuid and e.tenant_id = p_tenant and e.inspection_id = p_id and e.linked_record_type in ('inspection', 'finding')
                           and e.superseded_by is null and e.status <> 'rejected' and e.scan_state <> 'infected') then
-        raise exception 'evidence_ref_invalid' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_invalid', r.q))::text;
+        raise exception 'evidence_ref_invalid' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_invalid', r.q, v_elem))::text;
       end if;
       if v_elem = any (v_seen) then
-        raise exception 'evidence_ref_duplicate' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_duplicate', r.q))::text;
+        raise exception 'evidence_ref_duplicate' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('evidence_ref_duplicate', r.q, v_elem))::text;
       end if;
       v_seen := v_seen || v_elem;
     end loop;
