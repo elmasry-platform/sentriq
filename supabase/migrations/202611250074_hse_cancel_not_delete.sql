@@ -5,8 +5,8 @@
 -- Needs 069 (and 062, 068). No iam change. Rollback: 202611250074_hse_cancel_not_delete.rollback.sql (drops the two columns: reasons and dates of cancelled occurrences are lost; copy them out first).
 alter table hse.inspection_occurrences add column if not exists cancel_reason text, add column if not exists cancelled_at timestamptz;
 alter table hse.inspection_occurrences drop constraint if exists inspection_occurrences_cancel_dated;
--- rows cancelled by the old 069 cancel have no date: give them the creation date so the constraint can be validated (the repo contract refuses NOT VALID constraints)
-update hse.inspection_occurrences set cancelled_at = created_at where cancelled and cancelled_at is null;
+-- rows cancelled by the old 069 cancel have no date: use the date the schedule was cancelled; the creation date only as a last resort (the constraint needs a value and the repo contract refuses NOT VALID)
+update hse.inspection_occurrences o set cancelled_at = coalesce((select s.cancelled_at from hse.inspection_schedules s where s.id = o.schedule_id), o.created_at) where o.cancelled and o.cancelled_at is null;
 alter table hse.inspection_occurrences add constraint inspection_occurrences_cancel_dated check (cancelled = (cancelled_at is not null));
 
 create or replace function api.schedule_create(p_tenant_id uuid, p_site_id uuid, p_template_id uuid, p_title text, p_frequency text, p_interval integer,
