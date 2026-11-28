@@ -1,7 +1,7 @@
 -- 081 (DRAFT): reviewer reads confirmed evidence. Runs on a DB with 058..081 applied in order. No embedded migration. Rolled back at the end.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(71);
+select extensions.plan(74);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -197,5 +197,9 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((select count(*)::int from api.v_evidence),0,'E14 reviewer who lost site access sees nothing');
 select extensions.is((extensions.x($q$select api.evidence_get_download('e1000000-0000-0000-0000-00000000000a','e7000000-0000-0000-0000-000000000001')::text$q$)),'ERR/42501/insufficient_privilege/H:','E14b and cannot download');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+reset role;
+select extensions.is((select pg_get_constraintdef(oid) from pg_constraint where conrelid='hse.evidence_files'::regclass and conname=(select conname from pg_constraint where conrelid='hse.evidence_files'::regclass and contype='c' and pg_get_constraintdef(oid) ilike '%scan_state%' limit 1)),'CHECK ((scan_state = ANY (ARRAY[''clean''::text, ''infected''::text, ''not_scanned''::text])))','V1 the scan_state CHECK lists exactly clean, infected, not_scanned: a new value changes this text and fails the suite until the storage and evidence rules are reviewed');
+select extensions.is((select pg_get_constraintdef(oid) from pg_constraint where conrelid='hse.evidence_files'::regclass and contype='c' and pg_get_constraintdef(oid) ilike '%status = any%' limit 1),'CHECK ((status = ANY (ARRAY[''pending''::text, ''confirmed''::text, ''rejected''::text])))','V2 the status CHECK lists exactly pending, confirmed, rejected');
+select extensions.is((select count(*)::int from pg_indexes where schemaname='hse' and tablename='evidence_files' and indexdef ilike '%(tenant_id, storage_key)%'),1,'V3 the storage key lookup has an index: unique (tenant_id, storage_key); the policy filters by tenant too');
 select * from extensions.finish();
 rollback;

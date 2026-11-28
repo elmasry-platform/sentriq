@@ -64,6 +64,8 @@ update storage.buckets set file_size_limit=10485760, allowed_mime_types=array['i
 alter table storage.objects add column if not exists metadata jsonb, add column if not exists owner_id text;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- undo 081 first (it depends on scan_state, status and superseded_by)
+-- Rollback of 082: drop the storage read policy for the reviewer (it uses the 081 helper).
+drop policy if exists sentriq_evidence_read_reviewer on storage.objects;
 -- Rollback of 081: old download body, old view, drop policy and helper.
 CREATE OR REPLACE FUNCTION api.evidence_get_download(p_tenant_id uuid, p_evidence_id uuid)
  RETURNS jsonb
