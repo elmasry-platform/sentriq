@@ -8,6 +8,8 @@
 --     Same value sent again is not a change.
 -- (5) The baseline for findings and evidence is the state AT RETURN: stored in hse.inspection_history.state_snapshot on the 'returned' row (written by inspection_history_write). A finding added by the reviewer before the return is in the baseline.
 --     A file confirmed after the return and before the resubmit counts; a file confirmed after the resubmit is in the next return's snapshot. NULL snapshot (rows from before 076): the findings/evidence rule is skipped, answers only.
+-- Note: guard_inspection_update and inspection_submit_apply (062) still hold the old line (returned, noChange, reply under 10 characters: reply_required_when_unchanged). It is dead code under this migration: the plan raises resubmit_no_real_change first and noChange is never true. Those bodies are not changed here.
+-- An id in a photo/file answer is compared by file content (sha256), and the same content twice in one array counts once.
 -- Rollback: 202611250076_hse_resubmit_rules.rollback.sql restores the 062/075 bodies; it DROPS the column state_snapshot (copy it out first: the snapshots are lost).
 alter table hse.inspection_history add column if not exists state_snapshot jsonb;
 create or replace function private.inspection_cmp_text(p_t text) returns text language sql immutable set search_path = '' as $f$
@@ -17,8 +19,8 @@ $f$;
 create or replace function private.inspection_cmp_value(p_v jsonb, p_drop text[] default '{}', p_map jsonb default '{}'::jsonb) returns jsonb language sql immutable set search_path = '' as $f$
   select case jsonb_typeof(p_v)
     when 'string' then case when p_map ? (p_v #>> '{}') then p_map -> (p_v #>> '{}') else to_jsonb(private.inspection_cmp_text(p_v #>> '{}')) end
-    when 'array' then (select coalesce(jsonb_agg(private.inspection_cmp_value(e, p_drop, p_map) order by private.inspection_cmp_value(e, p_drop, p_map)::text), '[]'::jsonb)
-                         from jsonb_array_elements(p_v) e where not (jsonb_typeof(e) = 'string' and (e #>> '{}') = any (p_drop)))
+    when 'array' then (select coalesce(jsonb_agg(d.v order by d.v::text), '[]'::jsonb)
+                         from (select distinct private.inspection_cmp_value(e, p_drop, p_map) as v from jsonb_array_elements(p_v) e where not (jsonb_typeof(e) = 'string' and (e #>> '{}') = any (p_drop))) d)
     else p_v end
 $f$;
 -- p_drop: evidence ids that do not count yet (pending, infected, rejected). They are left out of both sides of the comparison, so a pending id neither counts nor blocks.
