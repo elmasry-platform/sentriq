@@ -140,8 +140,8 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((extensions.x($q$select api.form_set_status(current_setting('t74.e')::uuid,(select revision from hse.form_templates where id=current_setting('t74.e')::uuid),'retired','not used any more')::text$q$)),'ERR/42501/form_retire_not_permitted/H:','GD5 a member with manage but without the retire key cannot retire a published form');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.x($q$select api.form_set_status(current_setting('t74.e')::uuid,(select revision from hse.form_templates where id=current_setting('t74.e')::uuid),'retired','not used any more')::text$q$)),'ok:','GD6 the same retire by a superadmin works');
-select extensions.is((extensions.x($q$with u as (update hse.form_templates set status='draft' where id=current_setting('t74.e')::uuid returning 1) select count(*)::text from u$q$)),'ok:1','GD7 a later direct change without a reason works');
+select extensions.is((extensions.x($q$with u as (update hse.form_templates set status='published' where id=current_setting('t74.e')::uuid returning 1) select count(*)::text from u$q$)),'ok:1','GD7 a later direct change (un-retire) without a reason works');
 reset role;
-select extensions.is(((select coalesce(summary->>'reason','<none>') from audit.events where record_id=current_setting('t74.e')::uuid and action_key='hse.form_templates.status.draft' order by created_at desc, id desc limit 1)),'<none>','GD8 the audit event of that later change has no stale reason');
+select extensions.is(((select coalesce(summary->>'reason','<none>') from audit.events where record_id=current_setting('t74.e')::uuid and action_key='hse.form_templates.status.published' order by created_at desc, id desc limit 1)),'<none>','GD8 the audit event of that later change has no stale reason');
 select * from extensions.finish();
 rollback;
