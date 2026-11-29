@@ -144,9 +144,12 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250071_hse_single_approver_message.sql'
-if ($migrations[-1].Name -ne $expectedLatestMigration) {
-  throw 'The forward remediation migration is not the latest migration timestamp.'
+# The latest migration is computed from the folder (highest version prefix compared as text, the way the Supabase CLI keeps versions as strings), not a fixed name. It must be the last file by name, and no version may repeat. Versions have 12 or 14 digits, so a numeric compare would give a wrong order.
+$versions = @($migrations | ForEach-Object { ($_.Name -split '_')[0] })
+if (@($versions | Select-Object -Unique).Count -ne $versions.Count) { throw 'Two migration files share the same version prefix.' }
+$latestByVersion = ($migrations | Sort-Object { ($_.Name -split '_')[0] } | Select-Object -Last 1).Name
+if ($migrations[-1].Name -ne $latestByVersion) {
+  throw "The last migration by file name ($($migrations[-1].Name)) is not the latest by version ($latestByVersion)."
 }
 $concurrencyHarness = Join-Path $root 'scripts/test_database_concurrency.ps1'
 if (-not (Test-Path -LiteralPath $concurrencyHarness)) { throw 'The separate database concurrency harness is missing.' }

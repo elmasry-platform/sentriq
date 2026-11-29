@@ -161,6 +161,7 @@ SELECT id,
     storage_key AS "storageKey"
    FROM hse.evidence_files;
 drop function if exists private.evidence_review_visible(uuid, uuid, uuid, text, text, uuid);
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 -- BEGIN EMBEDDED 068 ROLLBACK
 -- Rollback of 068. Restores the 046 api.confirm_evidence (no hash, no scan check) and the 056 bucket limits, drops the new functions, triggers and columns.
 -- Data loss: scan_sha256, scan_detected_mime, inspection_id, client_request_id, sha256, original_sha256, detected_mime, scan_state, confirmed_at, supersedes, superseded_by and original_name values are deleted.
@@ -188,7 +189,6 @@ drop function if exists private.evidence_file_max_bytes();
 drop function if exists private.evidence_inspection_max_bytes();
 drop function if exists private.evidence_max_files();
 drop function if exists private.evidence_allow_unscanned();
-drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
 alter table hse.evidence_files drop constraint if exists evidence_original_sha256_check;
@@ -246,6 +246,7 @@ set local session_replication_role = replica;
 insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status) values('98000000-0000-0000-0000-000000000001','9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','inspection','96000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/old0.pdf','old0.pdf','application/pdf',10,'00000000-0000-0000-0000-0000000009c2','confirmed');
 insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status) values('98000000-0000-0000-0000-000000000002','9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/old1.pdf','old1.pdf','application/pdf',10,'00000000-0000-0000-0000-0000000009c2','confirmed');
 set local session_replication_role = origin;
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 -- BEGIN EMBEDDED 068
 -- 068 (HSE M05): evidence intake rules, scan state, hash fields, immutability, supersede, download gate.
 -- Decision 6 (relayed by Main): photo 10 MB, file 25 MB, 100 MB per inspection (1 MB = 1,048,576 bytes), no video, signed links 10 minutes,
@@ -285,7 +286,6 @@ alter table hse.evidence_files drop constraint if exists evidence_scan_sha256_ch
 alter table hse.evidence_files add constraint evidence_scan_sha256_check check (scan_sha256 is null or scan_sha256 ~ '^[0-9a-f]{64}$');
 create unique index if not exists evidence_client_request_uidx on hse.evidence_files (tenant_id, uploaded_by, client_request_id) where client_request_id is not null;
 create index if not exists evidence_inspection_idx on hse.evidence_files (tenant_id, inspection_id) where inspection_id is not null;
-drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files add constraint evidence_scan_state_check check (scan_state in ('clean', 'infected', 'not_scanned'));
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
@@ -1175,6 +1175,7 @@ reset role;
 select extensions.throws_ok($$ insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','inspection','96000000-0000-0000-0000-0000000000ee','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/gone.png','gone.png','image/png',10,'00000000-0000-0000-0000-0000000009c2') $$,'22023','evidence_target_missing','K1 evidence for an inspection that does not exist is refused (no orphan row)');
 select extensions.ok(((select pg_get_functiondef('private.evidence_intake_rules()'::regprocedure) ~* 'from hse.inspections ins where ins.tenant_id = new.tenant_id and ins.id = v_ins for key share')),'K2 the intake share-locks the inspection row, so a delete of the inspection (schedule cancel) waits for an evidence insert and sees it (the 2-session proof is a manual run, see the report)');
 reset role;
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 -- BEGIN EMBEDDED 068 ROLLBACK
 -- Rollback of 068. Restores the 046 api.confirm_evidence (no hash, no scan check) and the 056 bucket limits, drops the new functions, triggers and columns.
 -- Data loss: scan_sha256, scan_detected_mime, inspection_id, client_request_id, sha256, original_sha256, detected_mime, scan_state, confirmed_at, supersedes, superseded_by and original_name values are deleted.
@@ -1202,7 +1203,6 @@ drop function if exists private.evidence_file_max_bytes();
 drop function if exists private.evidence_inspection_max_bytes();
 drop function if exists private.evidence_max_files();
 drop function if exists private.evidence_allow_unscanned();
-drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
 alter table hse.evidence_files drop constraint if exists evidence_original_sha256_check;
