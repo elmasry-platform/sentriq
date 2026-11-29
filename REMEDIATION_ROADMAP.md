@@ -10,9 +10,9 @@ No Critical finding was confirmed in the reviewed local implementation.
 
 ### P1-01 Close direct membership activation bypass (F-01)
 
-**Status:** Database remediation implemented in `202611200002_foundation_security_remediation.sql`; actual-role pgTAP and security probes pass. Direct `INSERT`/`UPDATE`/`DELETE` on memberships is revoked for API roles, write policies are dropped, and `api.set_membership_status` permits only suspension/ending through `service_role`. Only verified invitation acceptance activates ordinary memberships. P-01 actor provenance remains an application gate.
+**Status:** Database remediation implemented in `20261122174229_202611200002_foundation_security_remediation.sql`; actual-role pgTAP and security probes pass. Direct `INSERT`/`UPDATE`/`DELETE` on memberships is revoked for API roles, write policies are dropped, and `api.set_membership_status` permits only suspension/ending through `service_role`. Only verified invitation acceptance activates ordinary memberships. P-01 actor provenance remains an application gate.
 
-- **Objects/files:** `iam.memberships`; `membership_insert`/`membership_update` policies in `supabase/migrations/202611190002_commercial_entitlements_rbac.sql`; `api.accept_invitation` in `supabase/migrations/202611200001_database_stabilization.sql`; new forward migration and database tests.
+- **Objects/files:** `iam.memberships`; `membership_insert`/`membership_update` policies in `supabase/migrations/20261122174223_202611190002_commercial_entitlements_rbac.sql`; `api.accept_invitation` in `supabase/migrations/20261122174227_202611200001_database_stabilization.sql`; new forward migration and database tests.
 - **Recommended change:** Remove authenticated direct insert. Restrict authenticated updates to profile fields; status, management level, and identity/email transitions must go through a narrow lifecycle API. Preserve owner-controlled Superadmin management and invitation acceptance as the only ordinary onboarding activation path.
 - **Dependencies:** Decide whether company Superadmins may change an already-active employee's email or level, and how suspended/ended memberships are reinstated. Do not rely on RLS alone if column grants still allow lifecycle writes.
 - **Required tests:** Under actual `authenticated` role deny new active/invited membership insert, invited→active, suspended→active, direct role escalation, and email reassignment. Verify the correct verified invite can activate the intended `company_admin`/`employee`; wrong/unverified/replayed tokens fail; owner-managed Superadmin creation remains separate.
@@ -22,7 +22,7 @@ No Critical finding was confirmed in the reviewed local implementation.
 
 **Status:** Resolved in the forward migration: module grants are company-scoped; feature grants may be membership-scoped and remain behind the company module. Incompatible historical rows are reported by migration preflight and are never rewritten automatically. Regression tests pass.
 
-- **Objects/files:** `api.issue_entitlement_grant`, `private.has_module_entitlement`, `private.has_feature_entitlement` in `supabase/migrations/202611200001_database_stabilization.sql`; product entitlement contract.
+- **Objects/files:** `api.issue_entitlement_grant`, `private.has_module_entitlement`, `private.has_feature_entitlement` in `supabase/migrations/20261122174227_202611200001_database_stabilization.sql`; product entitlement contract.
 - **Recommended change:** Either reject non-null `p_membership_id` when `p_module_key` is set, or make module entitlement evaluation membership-aware and ensure a member-specific module still never activates the module for other members.
 - **Dependencies:** Product owner confirms whether modules can be sold/granted to one member or only to a tenant.
 - **Required tests:** Tenant-level module active/inactive; member-level grant activates only the selected member if supported; other member remains denied; revoked/expired/suspended grants deny immediately; feature grants remain behind the module gate.

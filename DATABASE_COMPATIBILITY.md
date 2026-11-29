@@ -73,7 +73,7 @@ This schema is therefore not a drop-in standalone Laravel database package. Port
 
 ## Verification and rollout boundary
 
-Historical implementation evidence records four migrations and 197 pgTAP assertions. The follow-up branch `codex/foundation-security-remediation` adds `202611200002_foundation_security_remediation.sql` and expands verification to actual PostgreSQL roles, exact function-ACL catalog checks, F-01/F-02 probes, and repeatable concurrency cleanup. Current 242-assertion results and the GitHub Actions run associated with the final implementation head are recorded in `REMEDIATION_RESULTS.md`.
+Historical implementation evidence records four migrations and 197 pgTAP assertions. The follow-up branch `codex/foundation-security-remediation` adds `20261122174229_202611200002_foundation_security_remediation.sql` and expands verification to actual PostgreSQL roles, exact function-ACL catalog checks, F-01/F-02 probes, and repeatable concurrency cleanup. Current 242-assertion results and the GitHub Actions run associated with the final implementation head are recorded in `REMEDIATION_RESULTS.md`.
 
 The recovera test database has the reviewed IAM chain through 202611250023. No production database, frontend or backend deployment was performed as part of that application. Do not merge or deploy based solely on local checks. Before production use, implement and security-review the trusted application server and UI adapter; configure real domains/storage; rehearse backup/restore and data migration; and review operational pricing, payment, email, monitoring, and incident procedures.
 
