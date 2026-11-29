@@ -7,8 +7,9 @@ The database cannot read bytes. sha256 and detected type come from the scanner p
 | api.evidence_create_intent(p_tenant_id, p_linked_type, p_linked_id, p_file_name, p_mime_type, p_size_bytes, p_original_sha256 default null, p_supersedes default null, p_client_request_id default null) | uploader with hse.evidence.upload | jsonb {evidenceId, storageKey, fileName, mimeType, status} |
 | api.evidence_confirm(p_tenant_id, p_evidence_id, p_sha256) | the uploader | void |
 | api.evidence_discard(p_tenant_id, p_evidence_id) | the uploader, pending only | void |
-| api.evidence_report_scan(p_tenant_id, p_evidence_id, p_scan_state clean or infected, p_sha256 default null, p_detected_mime default null) | service_role only. clean needs sha256 and detected type. | void (infected rejects the record, also after confirm; a second clean report must carry the same hash and type) |
-| api.evidence_cleanup_expired() | service_role only (Backend job) | jsonb {rejected, storageKeys[]}: pending uploads older than 24 hours are rejected; the job deletes the objects (open point) |
+| api.evidence_report_scan(...) | RETIRED in 084 (no role can run it). Replaced by api.evidence_worker_report_scan(p_tenant_id, p_evidence_id, p_state clean/infected/type_rejected, p_sha256, p_size_bytes, p_detected_mime, p_object_id, p_object_etag) | sentriq_evidence_worker only. Writes one append-only row in hse.evidence_scan_results; confirm trusts only that row. |
+| api.evidence_worker_pending_scans(p_limit default 50) | sentriq_evidence_worker only | jsonb array of pending files with an object and no result yet |
+| api.evidence_cleanup_expired() | RETIRED in 084. Replaced by api.evidence_worker_cleanup(p_dry_run default true, p_limit) and api.evidence_worker_cleanup_done(p_evidence_ids) (085) | sentriq_evidence_worker only. Retention numbers (24 h, +7 days) are DRAFT. |
 | api.evidence_get_download(p_tenant_id, p_evidence_id) | reader or uploader | jsonb {evidenceId, storageKey, fileName, mimeType, sizeBytes, sha256, supersededBy, expiresInSeconds 600, disposition attachment} |
 api.confirm_evidence (046) always refuses with evidence_confirm_moved_to_evidence_confirm. api.evidence_confirm changed from 4 to 3 arguments in this amend (no uploader detected type).
 

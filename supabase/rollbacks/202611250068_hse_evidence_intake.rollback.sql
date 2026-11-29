@@ -9,6 +9,7 @@ drop function if exists api.evidence_create_intent(uuid, text, uuid, text, text,
 drop function if exists api.evidence_confirm(uuid, uuid, text);
 drop function if exists api.evidence_discard(uuid, uuid);
 drop function if exists api.evidence_report_scan(uuid, uuid, text, text, text);
+drop function if exists api.evidence_usage(uuid, text, uuid, uuid);
 drop function if exists api.evidence_cleanup_expired();
 drop function if exists private.evidence_pending_ttl();
 drop index if exists hse.evidence_client_request_uidx;

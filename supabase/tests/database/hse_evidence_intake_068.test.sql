@@ -1,7 +1,65 @@
 -- 068 (HSE M05): evidence intake rules, scan state, hashes, immutability, supersede, download gate.
 -- Embeds the rollback and the migration (checked by scripts/check_068_embed.sh). Needs 062 to 067 applied. Rolled back at the end.
 begin;
-select extensions.plan(229);
+-- Undo the 084 and 085 objects first (this test embeds the 068 state). Same statements as the 084 and 085 rollback files, without the role drop.
+drop function if exists api.evidence_worker_cleanup_done(uuid[]);
+drop function if exists api.evidence_worker_quarantine_done(uuid[]);
+drop function if exists api.evidence_worker_quarantine(integer);
+drop function if exists private.evidence_infected_deletable(hse.evidence_files);
+drop function if exists private.evidence_quarantine_due(hse.evidence_files);
+drop function if exists private.evidence_is_infected(hse.evidence_files);
+drop function if exists private.evidence_quarantine_bucket();
+drop function if exists private.evidence_infected_retention();
+drop function if exists api.evidence_worker_cleanup(boolean, integer);
+drop function if exists private.evidence_object_deletable(hse.evidence_files);
+drop table if exists hse.evidence_cleanup_log;
+drop function if exists private.evidence_rejected_retention();
+create or replace function api.evidence_confirm(p_tenant_id uuid, p_evidence_id uuid, p_sha256 text) returns void
+language plpgsql security definer set search_path = '' as $f$
+declare e hse.evidence_files; o record; v_rows int;
+begin
+  if auth.uid() is null then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  select * into e from hse.evidence_files where id = p_evidence_id and tenant_id = p_tenant_id for update;
+  if e.id is null or e.uploaded_by is distinct from auth.uid()
+     or not private.can_access_hse(e.tenant_id, 'hse.evidence.upload', e.site_id, true, e.linked_record_type, e.linked_record_id) then
+    raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  if e.status <> 'pending' then raise exception 'evidence_not_pending' using errcode = '22023'; end if;
+  if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then raise exception 'evidence_hash_invalid' using errcode = '22023'; end if;
+  if e.created_at <= now() - private.evidence_pending_ttl() then raise exception 'evidence_pending_expired' using errcode = '22023'; end if;
+  if e.scan_state = 'infected' then raise exception 'evidence_infected' using errcode = '22023'; end if;
+  if e.scan_state = 'not_scanned' and not private.evidence_allow_unscanned() then raise exception 'evidence_scan_required' using errcode = '22023'; end if;
+  -- the hash and the detected type come from the scanner path; the uploader only repeats the hash
+  if e.scan_state = 'clean' then
+    if p_sha256 is distinct from e.scan_sha256 then raise exception 'evidence_hash_mismatch' using errcode = '22023'; end if;
+    if e.scan_detected_mime is distinct from e.mime_type then raise exception 'evidence_content_mismatch' using errcode = '22023'; end if;
+  end if;
+  select * into o from storage.objects where bucket_id = 'sentriq-hse-evidence' and name = e.storage_key;
+  if o.id is null then raise exception 'evidence_object_missing' using errcode = '22023'; end if;
+  if coalesce(o.owner_id, o.owner::text) is distinct from auth.uid()::text or (o.metadata ->> 'size') is distinct from e.size_bytes::text
+     or lower(btrim(split_part(coalesce(o.metadata ->> 'mimetype', ''), ';', 1))) is distinct from e.mime_type then
+    raise exception 'evidence_object_mismatch' using errcode = '22023'; end if;
+  update hse.evidence_files set status = 'confirmed', sha256 = p_sha256, detected_mime = e.scan_detected_mime, confirmed_at = now() where id = e.id and status = 'pending';
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then raise exception 'evidence_not_pending' using errcode = '22023'; end if;
+  if e.supersedes is not null then
+    update hse.evidence_files set superseded_by = e.id where id = e.supersedes and tenant_id = e.tenant_id and superseded_by is null and status = 'confirmed';
+    get diagnostics v_rows = row_count;
+    if v_rows <> 1 then raise exception 'evidence_supersede_invalid' using errcode = '22023'; end if;
+  end if;
+  insert into audit.events(tenant_id, actor_user_id, scope_kind, action_key, record_type, record_id, summary)
+  values (e.tenant_id, auth.uid(), 'tenant', 'hse.evidence.confirmed', 'hse.evidence_files', e.id,
+          jsonb_build_object('storage_key', e.storage_key, 'sha256', p_sha256, 'scan_state', e.scan_state, 'supersedes', e.supersedes));
+end $f$;
+drop index if exists hse.evidence_files_storage_key_uidx;
+grant execute on function api.evidence_report_scan(uuid, uuid, text, text, text) to service_role;
+grant execute on function api.evidence_cleanup_expired() to service_role;
+drop trigger if exists z_evidence_confirmed_path_guard on hse.evidence_files;
+drop function if exists private.guard_evidence_confirmed_path();
+drop function if exists api.evidence_worker_report_scan(uuid, uuid, text, text, bigint, text, uuid, text);
+drop function if exists api.evidence_worker_pending_scans(integer);
+drop table if exists hse.evidence_scan_results;
+drop function if exists private.guard_scan_results_append_only();
+select extensions.plan(303);
 grant usage on schema extensions to anon, authenticated, service_role;
 -- Local stub storage has only owner; real Supabase has metadata. Harmless no-op on real Supabase.
 -- Local stub only: real Supabase storage already has metadata and owner_id (and its tables are not owned by postgres).
@@ -115,6 +173,7 @@ drop function if exists api.evidence_create_intent(uuid, text, uuid, text, text,
 drop function if exists api.evidence_confirm(uuid, uuid, text);
 drop function if exists api.evidence_discard(uuid, uuid);
 drop function if exists api.evidence_report_scan(uuid, uuid, text, text, text);
+drop function if exists api.evidence_usage(uuid, text, uuid, uuid);
 drop function if exists api.evidence_cleanup_expired();
 drop function if exists private.evidence_pending_ttl();
 drop index if exists hse.evidence_client_request_uidx;
@@ -199,7 +258,7 @@ set local session_replication_role = origin;
 -- BREAKING: api.confirm_evidence(uuid, uuid) from 046 no longer confirms (it had no hash and no scan check). Use api.evidence_confirm.
 -- REVIEW 160 changes: the scanner path reports the sha256 and the detected type (confirm must give the same sha256; the uploader's own
 -- sniff is not used); pending uploads older than 24 hours stop counting and are rejected by api.evidence_cleanup_expired(); the inspection id is kept
--- on the evidence row, so a removed finding does not free space; the allowlist is the brief (photos jpg jpeg png heic, files pdf only);
+-- on the evidence row, so a removed finding does not free space; the allowlist is the brief (photos jpg jpeg png, files pdf only; other image types are closed for now by the owner);
 -- api.evidence_create_intent takes an optional client request id, so a retry returns the same pending row.
 -- The executable list is the DE list (no REVIEW 110 text reached me); every extension not on the allowlist is refused anyway.
 -- Roll back with supabase/rollbacks/202611250068_hse_evidence_intake.rollback.sql (drops the new columns: hash and scan data is lost).
@@ -260,7 +319,6 @@ end $f$;
 create or replace function private.evidence_ext_class(p_ext text) returns text[] language sql immutable set search_path = '' as $f$
   select case lower(p_ext)
     when 'jpg' then array['photo', 'image/jpeg'] when 'jpeg' then array['photo', 'image/jpeg'] when 'png' then array['photo', 'image/png']
-    when 'heic' then array['photo', 'image/heic']
     when 'pdf' then array['file', 'application/pdf']
   end $f$;
 
@@ -292,12 +350,12 @@ begin
   v_cls := private.evidence_ext_class(v_ext);
   if v_cls is null then raise exception 'evidence_type_not_allowed' using errcode = '22023'; end if;
   v_mime := lower(btrim(split_part(new.mime_type, ';', 1)));
-  if v_mime is distinct from v_cls[2] and not (v_ext = 'heic' and v_mime = 'image/heif') then raise exception 'evidence_mime_mismatch' using errcode = '22023'; end if;
+  if v_mime is distinct from v_cls[2] then raise exception 'evidence_mime_mismatch' using errcode = '22023'; end if;
   if new.size_bytes is null or new.size_bytes <= 0 then raise exception 'evidence_size_invalid' using errcode = '22023'; end if;
   if v_cls[1] = 'photo' and new.size_bytes > private.evidence_photo_max_bytes() then raise exception 'evidence_photo_too_large' using errcode = '22023'; end if;
   if v_cls[1] = 'file' and new.size_bytes > private.evidence_file_max_bytes() then raise exception 'evidence_file_too_large' using errcode = '22023'; end if;
   new.file_name := v_name;
-  new.mime_type := case when v_mime = 'image/heif' then 'image/heic' else v_mime end;
+  new.mime_type := v_mime;
   -- a new row starts with no report data, whoever inserts it
   new.sha256 := null; new.detected_mime := null; new.scan_state := 'not_scanned'; new.confirmed_at := null; new.superseded_by := null; new.scan_sha256 := null; new.scan_detected_mime := null;
   if new.supersedes is not null then
@@ -365,7 +423,6 @@ begin
     regexp_replace(coalesce(nullif(private.evidence_clean_name(p_file_name), ''), 'file'), '[^A-Za-z0-9._-]', '_', 'g');
   -- a retry with the same client request id returns the same record (checked after the permission check, before the limits)
   v_mime := lower(btrim(split_part(coalesce(p_mime_type, ''), ';', 1)));
-  if v_mime = 'image/heif' then v_mime := 'image/heic'; end if;
   for v_try in 1..2 loop
     if p_client_request_id is not null then
       select * into e from hse.evidence_files x where x.tenant_id = p_tenant_id and x.uploaded_by = auth.uid() and x.client_request_id = p_client_request_id;
@@ -478,6 +535,39 @@ end $f$;
 revoke all on function api.evidence_report_scan(uuid, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function api.evidence_report_scan(uuid, uuid, text, text, text) to service_role;
 
+-- Read-only usage for Backend, called as the signed-in user (no service key). Same permission check as the intake (hse.evidence.upload on the site of the
+-- target); one answer for an unknown target, another tenant and a missing permission. Same predicate as the intake trigger: the inspection plus its findings,
+-- not superseded, confirmed or pending within the TTL. p_supersedes (optional) names the confirmed file a new upload would replace on this same target;
+-- it is left out of count and bytes, as the trigger does. Any other id (unknown, pending, another target, already superseded) changes nothing.
+-- A target with no inspection (action, follow-up) has no limit: inspectionId is null and the limits are null. Returns counts only.
+create or replace function api.evidence_usage(p_tenant_id uuid, p_linked_type text, p_linked_id uuid, p_supersedes uuid default null) returns jsonb
+language plpgsql security definer set search_path = '' as $f$
+declare v_site uuid; v_ins uuid; v_cnt int := 0; v_bytes bigint := 0;
+begin
+  if auth.uid() is null then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  v_site := case p_linked_type
+    when 'inspection' then (select i.site_id from hse.inspections i where i.tenant_id = p_tenant_id and i.id = p_linked_id)
+    when 'finding' then (select f.site_id from hse.findings f where f.tenant_id = p_tenant_id and f.id = p_linked_id)
+    when 'action' then (select a.site_id from hse.corrective_actions a where a.tenant_id = p_tenant_id and a.id = p_linked_id)
+    when 'follow_up' then (select a.site_id from hse.follow_ups f join hse.corrective_actions a on a.tenant_id = f.tenant_id and a.id = f.action_id where f.tenant_id = p_tenant_id and f.id = p_linked_id) end;
+  if v_site is null or not private.can_access_hse(p_tenant_id, 'hse.evidence.upload', v_site, true, p_linked_type, p_linked_id) then
+    raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  v_ins := case p_linked_type
+    when 'inspection' then p_linked_id
+    when 'finding' then (select f.inspection_id from hse.findings f where f.tenant_id = p_tenant_id and f.id = p_linked_id) end;
+  if v_ins is null then
+    return jsonb_build_object('inspectionId', null, 'count', 0, 'bytes', 0, 'maxFiles', null, 'maxBytes', null);
+  end if;
+  select count(*), coalesce(sum(e.size_bytes), 0) into v_cnt, v_bytes from hse.evidence_files e
+   where e.tenant_id = p_tenant_id and e.inspection_id = v_ins and e.superseded_by is null
+     and not (e.id is not distinct from p_supersedes and e.status = 'confirmed' and e.linked_record_type = p_linked_type and e.linked_record_id = p_linked_id)
+     and (e.status = 'confirmed' or (e.status = 'pending' and e.created_at > now() - private.evidence_pending_ttl()));
+  return jsonb_build_object('inspectionId', v_ins, 'count', v_cnt, 'bytes', v_bytes,
+    'maxFiles', private.evidence_max_files(), 'maxBytes', private.evidence_inspection_max_bytes());
+end $f$;
+revoke all on function api.evidence_usage(uuid, text, uuid, uuid) from public, anon, service_role;
+grant execute on function api.evidence_usage(uuid, text, uuid, uuid) to authenticated;
+
 -- Cleanup (service_role, run by a Backend job): pending uploads older than the limit are rejected. The storage keys are returned
 -- so the job can delete the objects (the database does not delete bucket objects: open point).
 create or replace function api.evidence_cleanup_expired() returns jsonb
@@ -516,11 +606,11 @@ end $f$;
 revoke all on function api.evidence_get_download(uuid, uuid) from public, anon, service_role;
 grant execute on function api.evidence_get_download(uuid, uuid) to authenticated;
 
--- Bucket settings: largest allowed file 25 MB, allowlisted types only (jpg, png, heic, pdf; no octet-stream, no svg, no archives, no video). Guarded for the local stub.
+-- Bucket settings: largest allowed file 25 MB, allowlisted types only (jpg, png, pdf; no other image type, no octet-stream, no svg, no archives, no video). Guarded for the local stub.
 do $b$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'storage' and table_name = 'buckets' and column_name = 'allowed_mime_types') then
     update storage.buckets set file_size_limit = 26214400,
-      allowed_mime_types = array['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'application/pdf'] where id = 'sentriq-hse-evidence';
+      allowed_mime_types = array['image/jpeg', 'image/png', 'application/pdf'] where id = 'sentriq-hse-evidence';
   end if;
 end $b$;
 -- END EMBEDDED 068
@@ -544,7 +634,7 @@ update _f set id='97000000-0000-0000-0000-0000000000a6', inspection_id='96000000
 set local session_replication_role = origin;
 grant select on _i, _f to public;
 select extensions.is(((select file_size_limit from storage.buckets where id='sentriq-hse-evidence')),26214400::bigint,'B1 bucket file size limit is 25 MB');
-select extensions.ok(((select allowed_mime_types @> array['image/jpeg','image/png','image/heic','application/pdf'] and not allowed_mime_types && array['image/svg+xml','application/octet-stream','application/zip','video/mp4','image/webp','text/plain','text/csv'] from storage.buckets where id='sentriq-hse-evidence')),'B2 bucket allows jpg, png, heic and pdf, and no svg, octet-stream, zip, video, webp, text or csv');
+select extensions.ok(((select allowed_mime_types @> array['image/jpeg','image/png','application/pdf'] and not allowed_mime_types && array['image/svg+xml','application/octet-stream','application/zip','video/mp4','image/webp','text/plain','text/csv'] from storage.buckets where id='sentriq-hse-evidence')),'B2 bucket allows jpg, png and pdf, and no heic, heif, svg, octet-stream, zip, video, webp, text or csv');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$select set_config('t.n1',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1',('  ../..\evil/r' || chr(8203) || 'eport.pdf. . '),'application/pdf',100))->>'evidenceId'),true)$$,'setup n1: the intent is accepted');
 reset role;
@@ -596,19 +686,64 @@ select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','big2.png','image/png',10485761) $$,'22023','evidence_photo_too_large','S2 a photo of 10 MB + 1 byte is refused');
 select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','big.pdf','application/pdf',26214400) $$,'S3 a file of exactly 25 MB is accepted');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','big2.pdf','application/pdf',26214401) $$,'22023','evidence_file_too_large','S4 a file of 25 MB + 1 byte is refused');
-select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','a.heic','image/heif',100) $$,'S5 heic with mime image/heif is accepted');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','a.heic','image/heic',100) $$,'22023','evidence_type_not_allowed','S5 a .heic file is refused even with mime image/heic (HEIC is closed)');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','a2.heic','image/heif',100) $$,'22023','evidence_type_not_allowed','S5b a .heic name with mime image/heif is refused (no heif, no heic)');
+reset role;
+select extensions.is((select allowed_mime_types from storage.buckets where id='sentriq-hse-evidence'),array['image/jpeg','image/png','application/pdf'],'S5c bucket allowed types: jpeg, png, pdf only (no heic, no heif, no webp)');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','A3.HEIC','image/heic',100) $$,'22023','evidence_type_not_allowed','S5d an upper case .HEIC name is refused the same way');
+reset role;
+select extensions.is((select private.evidence_ext_class('heic')),null::text[],'S5e the extension list has no heic entry');
+select extensions.is((select private.evidence_ext_class('heif')),null::text[],'S5f the extension list has no heif entry');
+select extensions.is((select count(*)::int from unnest(array['jpg','jpeg','png','pdf']) x where private.evidence_ext_class(x) is not null),4,'S5g control: jpg, jpeg, png and pdf are still on the list');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000c1','a3.png','image/heif',100) $$,'22023','evidence_mime_mismatch','S5h a .png name with mime image/heif is refused (the mime must equal the type of the extension)');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$select set_config('t.d1',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d1.pdf','application/pdf',26214400))->>'evidenceId'),true)$$,'setup d1: the intent is accepted');
 select extensions.lives_ok($$select set_config('t.d2',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d2.pdf','application/pdf',26214400))->>'evidenceId'),true)$$,'setup d2: the intent is accepted');
 select extensions.lives_ok($$select set_config('t.d3',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d3.pdf','application/pdf',26214400))->>'evidenceId'),true)$$,'setup d3: the intent is accepted');
 select extensions.lives_ok($$select set_config('t.d4',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d4.pdf','application/pdf',26214400))->>'evidenceId'),true)$$,'setup d4: the intent is accepted');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d5.pdf','application/pdf',1) $$,'22023','evidence_inspection_bytes_exceeded','Q1 100 MB (104,857,600 bytes) reached: one more byte is refused');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d5.pdf','application/pdf',26214400) $$,'22023','evidence_inspection_bytes_exceeded','Q1b 4 x 25 MB passed above; a 5th full 25 MB file is refused');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'4','U1 usage on the 4 x 25 MB inspection: 4 files');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'bytes'),'104857600','U2 usage: 104857600 bytes (4 x 25 MB)');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'maxBytes'),'104857600','U3 usage: maxBytes is 104857600');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'maxFiles'),'20','U4 usage: maxFiles is 20');
+select set_config('t.ub',((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'bytes'),true);
+reset role;
+select extensions.is(current_setting('t.ub')::bigint,(select sum(size_bytes)::bigint from hse.evidence_files where inspection_id='96000000-0000-0000-0000-0000000000d1' and superseded_by is null and (status='confirmed' or (status='pending' and created_at > now() - private.evidence_pending_ttl()))),'U5 usage bytes equal the trigger predicate counted by hand');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-00000000dead') $$,'42501','insufficient_privilege','U8 usage: an unknown inspection gives the same 42501 as a missing permission');
+select extensions.throws_ok($$ select api.evidence_usage('9b000000-0000-0000-0000-00000000000b','inspection','96000000-0000-0000-0000-0000000000d1') $$,'42501','insufficient_privilege','U9 usage: another tenant id gives 42501');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1') $$,'42501','insufficient_privilege','U10 usage: a reader without hse.evidence.upload gets 42501');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c4',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1') $$,'42501','insufficient_privilege','U11 usage: an uploader of another tenant gets 42501');
+reset role; set local role anon;
+select extensions.throws_ok($$ select api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1') $$,'42501','permission denied for function evidence_usage','U12 usage: anon is refused');
+reset role; set local role service_role;
+select extensions.throws_ok($$ select api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1') $$,'42501','permission denied for function evidence_usage','U13 usage: service_role has no grant (the call is for the signed-in user)');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$ select api.evidence_discard('9a000000-0000-0000-0000-00000000000a',current_setting('t.d4', true)::uuid) $$,'setup step 1: call accepted');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'3','U20 usage: a discarded file does not count (4 files minus 1)');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'bytes'),'78643200','U21 usage: bytes drop to 3 x 25 MB after the discard');
 select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d5.pdf','application/pdf',26214400) $$,'Q2 a discarded upload no longer counts: the space is free again');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','d6.pdf','application/pdf',1) $$,'22023','evidence_inspection_bytes_exceeded','Q3 and it is full again');
 select extensions.lives_ok($$ select count(api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000e1','e'||g||'.pdf','application/pdf',1)) from generate_series(1,19) g $$,'setup: 19 small files on one inspection are accepted');
 select extensions.lives_ok($$select set_config('t.ef',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000e1','ef.pdf','application/pdf',1))->>'evidenceId'),true)$$,'setup ef: the intent is accepted');
+select extensions.is(((select count(*) from hse.evidence_files where inspection_id='96000000-0000-0000-0000-0000000000e1' and status <> 'discarded')),20::bigint,'Q4a 20 files are on the inspection (19 small files + the finding file); the 21st follows');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000e1','e21.pdf','application/pdf',1) $$,'22023','evidence_inspection_full','Q4 the 21st file on an inspection is refused (20 files, finding files count)');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000e1','e22.pdf','application/pdf',1) $$,'22023','evidence_inspection_full','Q5 a finding file counts against its inspection too');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000e1'))->>'count'),'20','U14 usage on the 20-file inspection: count 20 (19 small + the finding file), the cap');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000e1'))->>'count'),'20','U15 usage through a finding of that inspection gives the same count 20');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000e1'))->>'inspectionId'),'96000000-0000-0000-0000-0000000000e1','U16 usage through a finding resolves to its inspection');
+reset role;
+update hse.evidence_files set status='confirmed', confirmed_at=now() where id=current_setting('t.ef', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000e1',current_setting('t.ef', true)::uuid))->>'count'),'19','S13 a confirmed finding file named for its own finding target is left out (20 to 19)');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000e1',current_setting('t.ef', true)::uuid))->>'count'),'20','S14 the same file named for the inspection target changes nothing (another target, the trigger refuses it too)');
+reset role;
+update hse.evidence_files set status='pending', confirmed_at=null where id=current_setting('t.ef', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$ select api.evidence_discard('9a000000-0000-0000-0000-00000000000a',current_setting('t.ef', true)::uuid) $$,'setup step 2: call accepted');
 select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000e1','e23.pdf','application/pdf',1) $$,'Q6 a discarded file frees one place');
 select extensions.throws_ok($$ insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000f1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/direct-bad.svg','direct-bad.svg','image/svg+xml',10,'00000000-0000-0000-0000-0000000009c2') $$,'22023','evidence_type_blocked','D1 a direct table insert gets the same rules (svg refused)');
@@ -701,6 +836,99 @@ select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0
 select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.mm', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','O3 object mime type differs from the record: refused');
 select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.mt', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','O4 octet-stream objects are refused now (046 accepted them)');
 select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.mi', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','O5 owner_id of another user is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.q1',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','q-5mb-big.pdf','application/pdf',5242880))->>'evidenceId'),true)$$,'setup q1: a 5 MB intent is accepted');
+select extensions.lives_ok($$select set_config('t.q2',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','q-5mb-ok.pdf','application/pdf',5242880))->>'evidenceId'),true)$$,'setup q2: a second 5 MB intent is accepted');
+reset role;
+update hse.evidence_files set scan_state='clean', scan_sha256='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', scan_detected_mime=mime_type where id in (current_setting('t.q1', true)::uuid, current_setting('t.q2', true)::uuid);
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', 26214400, 'mimetype', mime_type) from hse.evidence_files where id=current_setting('t.q1', true)::uuid;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', mime_type) from hse.evidence_files where id=current_setting('t.q2', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.q1', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','OB1 a 25 MB object against a 5 MB intent is refused at confirm');
+select extensions.lives_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.q2', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'OB2 positive control: a 5 MB object that matches its 5 MB intent is confirmed');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh1',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h1.png','image/png',10))->>'evidenceId'),true)$$,'setup hh1: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh1', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/png') $$,'setup hh1: the scanner reports image/png');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/png') from hse.evidence_files where id=current_setting('t.hh1', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh1', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'H1 positive control: a .png row, scanner image/png, object image/png: confirm passes');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh2',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h2.png','image/png',10))->>'evidenceId'),true)$$,'setup hh2: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh2', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/jpeg') $$,'setup hh2: the scanner reports image/jpeg');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/png') from hse.evidence_files where id=current_setting('t.hh2', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh2', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_content_mismatch','H2 a .png row: the scanner reports image/jpeg: confirm is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh3',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h3.png','image/png',10))->>'evidenceId'),true)$$,'setup hh3: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh3', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/png') $$,'setup hh3: the scanner reports image/png');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/heif') from hse.evidence_files where id=current_setting('t.hh3', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh3', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','H3 a .png row: a Storage object typed image/heif is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh4',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h4.png','image/png',10))->>'evidenceId'),true)$$,'setup hh4: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh4', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/png') $$,'setup hh4: the scanner reports image/png');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/heif') from hse.evidence_files where id=current_setting('t.hh4', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh4', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','H4 a .png row: a Storage object typed image/heif is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh5',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h5.png','image/png',10))->>'evidenceId'),true)$$,'setup hh5: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh5', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/heif') $$,'setup hh5: the scanner reports image/heif');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/png') from hse.evidence_files where id=current_setting('t.hh5', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh5', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_content_mismatch','H5 a .png row: the scanner reports image/heif: confirm is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh6',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h6.png','image/png',10))->>'evidenceId'),true)$$,'setup hh6: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh6', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/png') $$,'setup hh6: the scanner reports image/png');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/jpeg') from hse.evidence_files where id=current_setting('t.hh6', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh6', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_object_mismatch','H6 a .png row: a Storage object typed image/jpeg is refused');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh7',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h7.pdf','application/pdf',10))->>'evidenceId'),true)$$,'setup hh7: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh7', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/heif') $$,'setup hh7: the scanner reports image/heif');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'application/pdf') from hse.evidence_files where id=current_setting('t.hh7', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh7', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_content_mismatch','H7 a .pdf row: the scanner reports image/heif: confirm is refused');
+select extensions.is((select detected_mime from hse.evidence_files where id=current_setting('t.hh1', true)::uuid),'image/png','H8 the stored detected type of the confirmed .png row is image/png');
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.lives_ok($$select set_config('t.hh9',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000f1','h9.png','image/png',10))->>'evidenceId'),true)$$,'setup hh9: the intent is accepted');
+reset role; set local role service_role;
+select extensions.lives_ok($$ select api.evidence_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh9', true)::uuid,'clean','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','image/heif') $$,'setup hh9: the scanner reports image/heif');
+reset role;
+insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence', storage_key, uploaded_by, uploaded_by::text, jsonb_build_object('size', size_bytes, 'mimetype', 'image/png') from hse.evidence_files where id=current_setting('t.hh9', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.hh9', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'22023','evidence_content_mismatch','H9 a .png row: the scanner reports image/heif: confirm is refused');
+reset role;
+update hse.evidence_files set status='confirmed', confirmed_at=now() where id=current_setting('t.d1', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'4','S1 setup check: one of the 4 files on the full inspection is now confirmed, count 4');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'bytes'),'104857600','S2 setup check: the inspection is at 100 MB');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','repl.pdf','application/pdf',26214400) $$,'22023','evidence_inspection_bytes_exceeded','S3 negative control: a new 25 MB file at 100 MB is refused when it replaces nothing');
+select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','repl.pdf','application/pdf',26214400,null,current_setting('t.d1', true)::uuid) $$,'S4 a 25 MB replacement of the confirmed 25 MB file at 100 MB is accepted (the old file is left out)');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1',current_setting('t.d1', true)::uuid))->>'count'),'4','S5 usage with p_supersedes = the replaced file: 4 files (the old file left out, the replacement counted)');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1',current_setting('t.d1', true)::uuid))->>'bytes'),'104857600','S6 usage with p_supersedes: 100 MB, the same view the trigger had');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'5','S7 usage without p_supersedes (3-arg call): 5 files, the old file still counts');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1','96000000-0000-0000-0000-00000000beef'::uuid))->>'count'),'5','S8 an unknown id changes nothing');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1',current_setting('t.d2', true)::uuid))->>'count'),'5','S9 a pending file of the same inspection (not confirmed) changes nothing');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1',current_setting('t.hh1', true)::uuid))->>'count'),'5','S10 a confirmed file of another inspection changes nothing');
+reset role;
+update hse.evidence_files set status='confirmed', confirmed_at=now(), superseded_by=current_setting('t.d1', true)::uuid where id=current_setting('t.d2', true)::uuid;
+reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1',current_setting('t.d2', true)::uuid))->>'count'),((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'S11 an already superseded file: p_supersedes changes nothing');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000d1'))->>'count'),'4','S12 control: that superseded file is not in the count of 4 (5 rows minus it)');
 select extensions.lives_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.mc', true)::uuid,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') $$,'O6 mime with different case and a charset suffix is accepted as the same base type');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$select set_config('t.s1',(select (api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a2','s1.png','image/png',10))->>'evidenceId'),true)$$,'setup s1: the intent is accepted');
@@ -835,6 +1063,8 @@ select extensions.is(((select inspection_id from hse.evidence_files where id='98
 select extensions.is(((select inspection_id from hse.evidence_files where id='98000000-0000-0000-0000-000000000002')),(select inspection_id from hse.findings where id='97000000-0000-0000-0000-0000000000a1'),'BF2 an old evidence row on a finding gets the finding inspection id');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','x.webp','image/webp',10) $$,'22023','evidence_type_not_allowed','A1 webp is not on the allowlist');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','p1.heic','image/heic',10) $$,'22023','evidence_type_not_allowed','A1b a .heic file is refused (HEIC is closed)');
+select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','p2.heif','image/heif',10) $$,'22023','evidence_type_not_allowed','A1c a .heif file name is refused (no HEIC or HEIF on the extension list)');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','x.txt','text/plain',10) $$,'22023','evidence_type_not_allowed','A2 txt is not on the allowlist');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','x.csv','text/csv',10) $$,'22023','evidence_type_not_allowed','A3 csv is not on the allowlist');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000b1','x.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',10) $$,'22023','evidence_type_not_allowed','A4 docx is not on the allowlist');
@@ -889,12 +1119,14 @@ reset role;
 update hse.evidence_files set created_at=now()-interval '23 hours' where id=(select id from hse.evidence_files where linked_record_id='96000000-0000-0000-0000-0000000000a5' and file_name='h1.pdf');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a5','h22.pdf','application/pdf',1) $$,'22023','evidence_inspection_full','EX2 a pending file 23 hours old still counts');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a5'))->>'count'),'20','U19 usage: a pending file 23 hours old still counts (count 20)');
 reset role;
 update hse.evidence_files set created_at=now()-interval '24 hours' where id=(select id from hse.evidence_files where linked_record_id='96000000-0000-0000-0000-0000000000a5' and file_name='h1.pdf');
 select set_config('t.h1',(select id::text from hse.evidence_files where linked_record_id='96000000-0000-0000-0000-0000000000a5' and file_name='h1.pdf'),true);
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true); set local role authenticated;
 select extensions.lives_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a5','h23.pdf','application/pdf',1) $$,'EX3 a pending file 24 hours old no longer counts: one place is free');
 select extensions.throws_ok($$ select api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a5','h24.pdf','application/pdf',1) $$,'22023','evidence_inspection_full','EX4 and only one');
+select extensions.is(((api.evidence_usage('9a000000-0000-0000-0000-00000000000a','inspection','96000000-0000-0000-0000-0000000000a5'))->>'count'),'20','U18 usage: a pending file older than 24 hours is not counted (21 rows, count 20)');
 select extensions.throws_ok($$ select api.evidence_confirm('9a000000-0000-0000-0000-00000000000a',current_setting('t.h1', true)::uuid,'8888888888888888888888888888888888888888888888888888888888888888') $$,'22023','evidence_pending_expired','EX5 an expired pending file cannot be confirmed');
 select extensions.throws_ok($$ select api.evidence_cleanup_expired() $$,'42501','permission denied for function evidence_cleanup_expired','EX6 an API user cannot run the cleanup');
 reset role; set local role service_role;
@@ -953,6 +1185,7 @@ drop function if exists api.evidence_create_intent(uuid, text, uuid, text, text,
 drop function if exists api.evidence_confirm(uuid, uuid, text);
 drop function if exists api.evidence_discard(uuid, uuid);
 drop function if exists api.evidence_report_scan(uuid, uuid, text, text, text);
+drop function if exists api.evidence_usage(uuid, text, uuid, uuid);
 drop function if exists api.evidence_cleanup_expired();
 drop function if exists private.evidence_pending_ttl();
 drop index if exists hse.evidence_client_request_uidx;
@@ -1024,5 +1257,7 @@ select extensions.is(((to_regprocedure('api.evidence_create_intent(uuid,text,uui
 select extensions.is(((select count(*)::int from pg_trigger where tgrelid='hse.evidence_files'::regclass and tgname in ('a_evidence_intake_rules','evidence_final_guard'))),0,'Z3 rollback drops the new triggers');
 select extensions.ok(((pg_get_functiondef('api.confirm_evidence(uuid,uuid)'::regprocedure) like '%evidence object is not stored%')),'Z4 rollback restores the 046 confirm');
 select extensions.is(((select file_size_limit from storage.buckets where id='sentriq-hse-evidence')),10485760::bigint,'Z5 rollback restores the 056 bucket limit');
+select extensions.is(((select allowed_mime_types from storage.buckets where id='sentriq-hse-evidence')),array['image/jpeg','image/png','image/webp','application/pdf'],'Z5b rollback restores the 056 mime list exactly (webp back, heic and heif gone)');
+select extensions.is((select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='api' and p.proname='evidence_usage'),0,'Z5c rollback drops api.evidence_usage');
 select * from extensions.finish();
 rollback;

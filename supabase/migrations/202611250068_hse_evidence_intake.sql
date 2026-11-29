@@ -10,7 +10,7 @@
 -- BREAKING: api.confirm_evidence(uuid, uuid) from 046 no longer confirms (it had no hash and no scan check). Use api.evidence_confirm.
 -- REVIEW 160 changes: the scanner path reports the sha256 and the detected type (confirm must give the same sha256; the uploader's own
 -- sniff is not used); pending uploads older than 24 hours stop counting and are rejected by api.evidence_cleanup_expired(); the inspection id is kept
--- on the evidence row, so a removed finding does not free space; the allowlist is the brief (photos jpg jpeg png heic, files pdf only);
+-- on the evidence row, so a removed finding does not free space; the allowlist is the brief (photos jpg jpeg png, files pdf only; other image types are closed for now by the owner);
 -- api.evidence_create_intent takes an optional client request id, so a retry returns the same pending row.
 -- The executable list is the DE list (no REVIEW 110 text reached me); every extension not on the allowlist is refused anyway.
 -- Roll back with supabase/rollbacks/202611250068_hse_evidence_intake.rollback.sql (drops the new columns: hash and scan data is lost).
@@ -71,7 +71,6 @@ end $f$;
 create or replace function private.evidence_ext_class(p_ext text) returns text[] language sql immutable set search_path = '' as $f$
   select case lower(p_ext)
     when 'jpg' then array['photo', 'image/jpeg'] when 'jpeg' then array['photo', 'image/jpeg'] when 'png' then array['photo', 'image/png']
-    when 'heic' then array['photo', 'image/heic']
     when 'pdf' then array['file', 'application/pdf']
   end $f$;
 
@@ -103,12 +102,12 @@ begin
   v_cls := private.evidence_ext_class(v_ext);
   if v_cls is null then raise exception 'evidence_type_not_allowed' using errcode = '22023'; end if;
   v_mime := lower(btrim(split_part(new.mime_type, ';', 1)));
-  if v_mime is distinct from v_cls[2] and not (v_ext = 'heic' and v_mime = 'image/heif') then raise exception 'evidence_mime_mismatch' using errcode = '22023'; end if;
+  if v_mime is distinct from v_cls[2] then raise exception 'evidence_mime_mismatch' using errcode = '22023'; end if;
   if new.size_bytes is null or new.size_bytes <= 0 then raise exception 'evidence_size_invalid' using errcode = '22023'; end if;
   if v_cls[1] = 'photo' and new.size_bytes > private.evidence_photo_max_bytes() then raise exception 'evidence_photo_too_large' using errcode = '22023'; end if;
   if v_cls[1] = 'file' and new.size_bytes > private.evidence_file_max_bytes() then raise exception 'evidence_file_too_large' using errcode = '22023'; end if;
   new.file_name := v_name;
-  new.mime_type := case when v_mime = 'image/heif' then 'image/heic' else v_mime end;
+  new.mime_type := v_mime;
   -- a new row starts with no report data, whoever inserts it
   new.sha256 := null; new.detected_mime := null; new.scan_state := 'not_scanned'; new.confirmed_at := null; new.superseded_by := null; new.scan_sha256 := null; new.scan_detected_mime := null;
   if new.supersedes is not null then
@@ -176,7 +175,6 @@ begin
     regexp_replace(coalesce(nullif(private.evidence_clean_name(p_file_name), ''), 'file'), '[^A-Za-z0-9._-]', '_', 'g');
   -- a retry with the same client request id returns the same record (checked after the permission check, before the limits)
   v_mime := lower(btrim(split_part(coalesce(p_mime_type, ''), ';', 1)));
-  if v_mime = 'image/heif' then v_mime := 'image/heic'; end if;
   for v_try in 1..2 loop
     if p_client_request_id is not null then
       select * into e from hse.evidence_files x where x.tenant_id = p_tenant_id and x.uploaded_by = auth.uid() and x.client_request_id = p_client_request_id;
@@ -289,6 +287,39 @@ end $f$;
 revoke all on function api.evidence_report_scan(uuid, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function api.evidence_report_scan(uuid, uuid, text, text, text) to service_role;
 
+-- Read-only usage for Backend, called as the signed-in user (no service key). Same permission check as the intake (hse.evidence.upload on the site of the
+-- target); one answer for an unknown target, another tenant and a missing permission. Same predicate as the intake trigger: the inspection plus its findings,
+-- not superseded, confirmed or pending within the TTL. p_supersedes (optional) names the confirmed file a new upload would replace on this same target;
+-- it is left out of count and bytes, as the trigger does. Any other id (unknown, pending, another target, already superseded) changes nothing.
+-- A target with no inspection (action, follow-up) has no limit: inspectionId is null and the limits are null. Returns counts only.
+create or replace function api.evidence_usage(p_tenant_id uuid, p_linked_type text, p_linked_id uuid, p_supersedes uuid default null) returns jsonb
+language plpgsql security definer set search_path = '' as $f$
+declare v_site uuid; v_ins uuid; v_cnt int := 0; v_bytes bigint := 0;
+begin
+  if auth.uid() is null then raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  v_site := case p_linked_type
+    when 'inspection' then (select i.site_id from hse.inspections i where i.tenant_id = p_tenant_id and i.id = p_linked_id)
+    when 'finding' then (select f.site_id from hse.findings f where f.tenant_id = p_tenant_id and f.id = p_linked_id)
+    when 'action' then (select a.site_id from hse.corrective_actions a where a.tenant_id = p_tenant_id and a.id = p_linked_id)
+    when 'follow_up' then (select a.site_id from hse.follow_ups f join hse.corrective_actions a on a.tenant_id = f.tenant_id and a.id = f.action_id where f.tenant_id = p_tenant_id and f.id = p_linked_id) end;
+  if v_site is null or not private.can_access_hse(p_tenant_id, 'hse.evidence.upload', v_site, true, p_linked_type, p_linked_id) then
+    raise exception 'insufficient_privilege' using errcode = '42501'; end if;
+  v_ins := case p_linked_type
+    when 'inspection' then p_linked_id
+    when 'finding' then (select f.inspection_id from hse.findings f where f.tenant_id = p_tenant_id and f.id = p_linked_id) end;
+  if v_ins is null then
+    return jsonb_build_object('inspectionId', null, 'count', 0, 'bytes', 0, 'maxFiles', null, 'maxBytes', null);
+  end if;
+  select count(*), coalesce(sum(e.size_bytes), 0) into v_cnt, v_bytes from hse.evidence_files e
+   where e.tenant_id = p_tenant_id and e.inspection_id = v_ins and e.superseded_by is null
+     and not (e.id is not distinct from p_supersedes and e.status = 'confirmed' and e.linked_record_type = p_linked_type and e.linked_record_id = p_linked_id)
+     and (e.status = 'confirmed' or (e.status = 'pending' and e.created_at > now() - private.evidence_pending_ttl()));
+  return jsonb_build_object('inspectionId', v_ins, 'count', v_cnt, 'bytes', v_bytes,
+    'maxFiles', private.evidence_max_files(), 'maxBytes', private.evidence_inspection_max_bytes());
+end $f$;
+revoke all on function api.evidence_usage(uuid, text, uuid, uuid) from public, anon, service_role;
+grant execute on function api.evidence_usage(uuid, text, uuid, uuid) to authenticated;
+
 -- Cleanup (service_role, run by a Backend job): pending uploads older than the limit are rejected. The storage keys are returned
 -- so the job can delete the objects (the database does not delete bucket objects: open point).
 create or replace function api.evidence_cleanup_expired() returns jsonb
@@ -327,10 +358,10 @@ end $f$;
 revoke all on function api.evidence_get_download(uuid, uuid) from public, anon, service_role;
 grant execute on function api.evidence_get_download(uuid, uuid) to authenticated;
 
--- Bucket settings: largest allowed file 25 MB, allowlisted types only (jpg, png, heic, pdf; no octet-stream, no svg, no archives, no video). Guarded for the local stub.
+-- Bucket settings: largest allowed file 25 MB, allowlisted types only (jpg, png, pdf; no other image type, no octet-stream, no svg, no archives, no video). Guarded for the local stub.
 do $b$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'storage' and table_name = 'buckets' and column_name = 'allowed_mime_types') then
     update storage.buckets set file_size_limit = 26214400,
-      allowed_mime_types = array['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'application/pdf'] where id = 'sentriq-hse-evidence';
+      allowed_mime_types = array['image/jpeg', 'image/png', 'application/pdf'] where id = 'sentriq-hse-evidence';
   end if;
 end $b$;
