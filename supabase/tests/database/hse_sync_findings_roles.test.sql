@@ -1,4 +1,4 @@
--- Role tests for the findings sync op (067, REVIEW 145 item 4): who may create findings through api.inspection_sync. Documents the current behaviour. No migration, no iam change. Needs 067 applied. Rolled back at the end.
+-- Role tests for the findings sync op (067): who may create findings through api.inspection_sync. Documents the current behaviour. No migration, no iam change. Needs 067 applied. Rolled back at the end.
 begin;
 select extensions.plan(16);
 grant usage on schema extensions to anon, authenticated, service_role;

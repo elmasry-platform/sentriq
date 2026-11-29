@@ -1,4 +1,4 @@
-# Evidence RPCs (after migration 068, REVIEW 160 amend)
+# Evidence RPCs (after migration 068)
 Flow: api.evidence_create_intent (with a client request id) -> client uploads to storage at storageKey -> the scanner path reads the stored bytes, computes sha256, sniffs the type, scans, and calls api.evidence_report_scan (service_role) -> the uploader calls api.evidence_confirm with the same sha256 -> api.evidence_get_download gives the 10 minute link rules.
 The database cannot read bytes. sha256 and detected type come from the scanner path, not from the uploader. Confirm refuses when the uploader's sha256 differs from the scanner's, or the scanner's detected type differs from the declared type. A header-only sniff (first bytes) is enough for the detected type; the sha256 needs the full stream.
 
@@ -15,9 +15,9 @@ api.confirm_evidence (046) always refuses with evidence_confirm_moved_to_evidenc
 
 Retry: send the same p_client_request_id (a uuid the client makes per upload) and the same data. The same pending record comes back (also after discard or confirm, with its current status), even when the inspection is now full. Same id with other data: evidence_request_id_reused. The id is per uploader and tenant. Without an id, a retry makes a second pending row.
 
-Limits (1 MB = 1,048,576 bytes): photo 10 MB, file 25 MB, 100 MB per inspection (inspection and its findings; the inspection id stays on the row, so a removed finding does not free space), 20 files per inspection (default, pending Mohamed). Pending uploads older than 24 hours do not count and cannot be confirmed. Rejected, discarded and superseded files do not count.
-Allowed (the brief): photos jpg, jpeg, png, heic; files pdf only. webp, txt, csv and Office files come back only if Mohamed says so (one line in private.evidence_ext_class and the bucket list). Blocked: svg, html, scripts, executables, macro documents; archives are refused.
-Unscanned files: confirm and download are refused. One switch, private.evidence_allow_unscanned() (default false), open point for Mohamed. With it on, confirm stores the uploader's hash and no detected type.
+Limits (1 MB = 1,048,576 bytes): photo 10 MB, file 25 MB, 100 MB per inspection (inspection and its findings; the inspection id stays on the row, so a removed finding does not free space), 20 files per inspection (default, pending the owner). Pending uploads older than 24 hours do not count and cannot be confirmed. Rejected, discarded and superseded files do not count.
+Allowed (the brief): photos jpg, jpeg, png, heic; files pdf only. webp, txt, csv and Office files come back only if the owner says so (one line in private.evidence_ext_class and the bucket list). Blocked: svg, html, scripts, executables, macro documents; archives are refused.
+Unscanned files: confirm and download are refused. One switch, private.evidence_allow_unscanned() (default false), open point for the owner. With it on, confirm stores the uploader's hash and no detected type.
 
 | Message | SQLSTATE | Meaning |
 | --- | --- | --- |
@@ -31,5 +31,5 @@ Unscanned files: confirm and download are refused. One switch, private.evidence_
 | evidence_is_final, evidence_report_fields_are_set_by_the_service | 42501 | Direct update refused |
 The message is the machine code. All use 22023 except the 42501 ones.
 
-## Inspection lock (068, REVIEW 200)
+## Inspection lock (068)
 The evidence intake takes FOR KEY SHARE on the inspection row and raises `evidence_target_missing` (22023) if the row is gone. Evidence has no foreign key to the inspection, so this lock makes a schedule cancel (which deletes an untouched draft) wait for an evidence insert, then see it and keep the draft.
