@@ -1,4 +1,4 @@
--- 094 DRAFT v2 (HSE M03/M04): api.can_list_inspections(tenant, optional site). One cheap yes/no for the caller (auth.uid() only): may this caller see at least one inspection row of this tenant?
+-- 093 DRAFT v2 (HSE M03/M04): api.can_list_inspections(tenant, optional site). One cheap yes/no for the caller (auth.uid() only): may this caller see at least one inspection row of this tenant?
 -- Why: a member with no grant makes the list scan every row and evaluate the policy per row (19 to 96 s measured). This answer lets the app skip that list at once.
 -- How: no row scan and no call of can_access_hse. One set-based check: the caller has an active membership and (is company_superadmin, or holds at least one ACTIVE allow grant
 --   for one of the six list keys in any source that can_access_hse reads (role version, permission profile, member decision, legacy protected employee role), or has an active task assignment of kind review or inspection).
