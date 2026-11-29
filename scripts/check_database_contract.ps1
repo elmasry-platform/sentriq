@@ -425,4 +425,21 @@ foreach ($pair in $pairs070) {
     if ($blk.Groups[1].Value -ne $want070) { throw "DRIFT: an embedded 070 $($pair.Name) copy in hse_review_views_070.test.sql differs from $($pair.File)." }
   }
 }
+# Drift guard for the 094 and 095 copies embedded in the pgTAP test (same rule as scripts/check_094_095_embed.sh: migrations and rollbacks; line endings normalized for the Windows runner).
+$t0945 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_list_indexes_cost_094_095.test.sql')) -replace "`r`n", "`n")
+$pairs0945 = @(
+  @{ Name = '094 migration'; File = 'supabase/migrations/202611250094_hse_list_indexes.sql'; Begin = '-- BEGIN EMBEDDED 094'; End = '-- END EMBEDDED 094' },
+  @{ Name = '094 rollback'; File = 'supabase/rollbacks/202611250094_hse_list_indexes.rollback.sql'; Begin = '-- BEGIN EMBEDDED 094 ROLLBACK'; End = '-- END EMBEDDED 094 ROLLBACK' },
+  @{ Name = '095 migration'; File = 'supabase/migrations/202611250095_hse_inspections_list_index_cost.sql'; Begin = '-- BEGIN EMBEDDED 095'; End = '-- END EMBEDDED 095' },
+  @{ Name = '095 rollback'; File = 'supabase/rollbacks/202611250095_hse_inspections_list_index_cost.rollback.sql'; Begin = '-- BEGIN EMBEDDED 095 ROLLBACK'; End = '-- END EMBEDDED 095 ROLLBACK' }
+)
+foreach ($pair in $pairs0945) {
+  $want0945 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx0945 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks0945 = [regex]::Matches($t0945, $rx0945)
+  if ($blocks0945.Count -lt 1) { throw "No embedded $($pair.Name) block found in hse_list_indexes_cost_094_095.test.sql." }
+  foreach ($blk in $blocks0945) {
+    if ($blk.Groups[1].Value -ne $want0945) { throw "DRIFT: an embedded $($pair.Name) copy in hse_list_indexes_cost_094_095.test.sql differs from $($pair.File)." }
+  }
+}
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
