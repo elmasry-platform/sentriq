@@ -2,6 +2,7 @@
 -- right comes from the current model (role versions, permission profiles, member_permission_decisions) was always false. Schedule create/reassign and inspection
 -- reassign then accepted only company_superadmin as inspector.
 -- Change: new private.phase1_permission_allowed_for(...) = body of private.phase1_permission_allowed, only the actor lookup differs (membership id argument instead of auth.uid()).
+-- The new answer also requires that a given site belongs to the tenant argument (the superadmin default has no site check of its own).
 -- has_hse_permission returns the new answer OR the old answer (legacy rows still count, so nothing that worked before stops working).
 -- No iam.roles / role_permissions change, no new permission key. Both functions: owner postgres, EXECUTE for postgres only (as the old one).
 CREATE OR REPLACE FUNCTION private.phase1_permission_allowed_for(p_tenant_id uuid, p_membership_id uuid, p_permission_key text, p_site_id uuid DEFAULT NULL::uuid, p_org_unit_id uuid DEFAULT NULL::uuid, p_write boolean DEFAULT false, p_task_kind text DEFAULT NULL::text, p_task_id uuid DEFAULT NULL::uuid)
@@ -87,8 +88,9 @@ CREATE OR REPLACE FUNCTION private.has_hse_permission(p_tenant_id uuid, p_member
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
- select private.phase1_permission_allowed_for(p_tenant_id, p_membership_id, p_permission, p_site_id,
-          (select s.org_unit_id from core.sites s where s.tenant_id=p_tenant_id and s.id=p_site_id), p_write, p_task_kind, p_task_id)
+ select ((p_site_id is null or exists(select 1 from core.sites st where st.tenant_id=p_tenant_id and st.id=p_site_id))
+          and private.phase1_permission_allowed_for(p_tenant_id, p_membership_id, p_permission, p_site_id,
+          (select s.org_unit_id from core.sites s where s.tenant_id=p_tenant_id and s.id=p_site_id), p_write, p_task_kind, p_task_id))
      or (select exists(
    select 1 from (
      select rp.permission_key,rp.scope_kind,rp.can_read,rp.can_write,mr.id membership_role_id,

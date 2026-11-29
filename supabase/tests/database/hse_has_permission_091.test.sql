@@ -1,11 +1,13 @@
 -- 091 DRAFT test: private.has_hse_permission reads the current model (role versions, permission profiles, decisions) and still the legacy model.
 -- One fixture per grant source, deny, expiry, revoked, suspended, site scope, write. Needs 091. Runs as the owner role (the function is not granted to others). Rolled back at the end.
 begin;
-select extensions.plan(28);
+select extensions.plan(31);
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('91000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','h-'||i||'@example.test',now(),now(),now() from generate_series(1,15) i;
 select private.bootstrap_platform_owner('91000000-0000-0000-0000-000000000001');
 insert into core.tenants(id,name,created_by) values ('91100000-0000-0000-0000-00000000000a','H91','91000000-0000-0000-0000-000000000001');
 insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment) values ('91100000-0000-0000-0000-00000000000a','hse',now()-interval '1 day',now()+interval '30 days','91000000-0000-0000-0000-000000000001','H91 fixture','complimentary');
+insert into core.tenants(id,name,created_by) values ('91100000-0000-0000-0000-00000000000b','H91 other','91000000-0000-0000-0000-000000000001');
+insert into core.sites(id,tenant_id,name,code) values ('91300000-0000-0000-0000-0000000000b1','91100000-0000-0000-0000-00000000000b','OtherS','HX');
 insert into core.sites(id,tenant_id,name,code) values ('91300000-0000-0000-0000-0000000000a1','91100000-0000-0000-0000-00000000000a','S1','H1'),('91300000-0000-0000-0000-0000000000a2','91100000-0000-0000-0000-00000000000a','S2','H2');
 -- memberships 2..13: 2 superadmin, 3 none, 4 rv tenant, 5 rv site S1, 6 profile tenant, 7 decision tenant, 8 decision expired, 9 legacy inspector role, 10 rv + tenant deny, 11 suspended with rv, 12 rv revoked, 13 rv tenant read only (write test), 14 profile site S1
 insert into iam.memberships(id,tenant_id,user_id,member_role,email,status)
@@ -60,6 +62,9 @@ select extensions.is(extensions.hp(4,null,true),false,'H19 write refused for a r
 select extensions.is(private.has_hse_permission('91100000-0000-0000-0000-00000000000a','91200000-0000-0000-0000-000000000004','hse.inspections.nonexistent',null,false,null,null),false,'H20 an unknown permission key is refused');
 select extensions.is(private.has_hse_permission('91100000-0000-0000-0000-00000000000b','91200000-0000-0000-0000-000000000004','hse.inspections.read',null,false,null,null),false,'H21 another tenant id is refused');
 select extensions.is(private.has_hse_permission('91100000-0000-0000-0000-00000000000a',gen_random_uuid(),'hse.inspections.read',null,false,null,null),false,'H22 an unknown membership is refused');
+select extensions.is(extensions.hp(2,'91300000-0000-0000-0000-0000000000a1'),true,'H23 positive control: the superadmin default grants at a site of its own tenant');
+select extensions.is(extensions.hp(2,'91300000-0000-0000-0000-0000000000b1'),false,'H24 a site of ANOTHER tenant is refused for the superadmin (site must belong to the tenant argument)');
+select extensions.is(extensions.hp(4,'91300000-0000-0000-0000-0000000000b1'),false,'H25 a site of another tenant is refused for a role version tenant grant');
 -- the new helper is the old helper with only the actor lookup different
 select extensions.is((select replace(p.prosrc,'m.user_id=auth.uid()','m.id=p_membership_id') from pg_proc p where p.oid='private.phase1_permission_allowed(uuid,text,uuid,uuid,boolean,text,uuid)'::regprocedure),(select p.prosrc from pg_proc p where p.oid='private.phase1_permission_allowed_for(uuid,uuid,text,uuid,uuid,boolean,text,uuid)'::regprocedure),'D1 drift check: phase1_permission_allowed_for is the body of phase1_permission_allowed with only the actor lookup changed');
 select extensions.is((select count(*)::int from information_schema.routine_privileges where routine_schema='private' and routine_name in ('phase1_permission_allowed_for','has_hse_permission') and grantee not in ('postgres')),0,'D2 no EXECUTE for any role except the owner on both functions');
