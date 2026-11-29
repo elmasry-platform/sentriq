@@ -26,6 +26,9 @@ insert into hse.evidence_scan_results(tenant_id,evidence_id,state,scanned_at) va
 insert into hse.evidence_cleanup_log(tenant_id,evidence_id,storage_key,action) values
  ('89c00000-0000-0000-0000-00000000000c','89c40007-0000-0000-0000-0000000000e1','k/i2','quarantined'),
  ('89c00000-0000-0000-0000-00000000000c','89c40008-0000-0000-0000-0000000000e1','k/i3','quarantined');
+-- 090: the clocks read last_upload_activity_at, rejected_at and the quarantine log time, so the fixture sets them to the same age as created_at / the scan time
+update hse.evidence_files set last_upload_activity_at = created_at, rejected_at = case when status = 'rejected' then created_at end where tenant_id = '89c00000-0000-0000-0000-00000000000c';
+update hse.evidence_cleanup_log l set done_at = (select max(r.scanned_at) from hse.evidence_scan_results r where r.evidence_id = l.evidence_id) where l.action = 'quarantined' and l.tenant_id = '89c00000-0000-0000-0000-00000000000c';
 set local session_replication_role = origin;
 insert into storage.objects(bucket_id,name,owner,owner_id,metadata) values
  ('sentriq-hse-evidence','k/r1',null,null,'{}'),('sentriq-hse-evidence','k/r2',null,null,'{}'),('sentriq-hse-evidence','k/r3',null,null,'{}'),('sentriq-hse-quarantine','k/r4',null,null,'{}'),('sentriq-hse-evidence','k/r5',null,null,'{}'),

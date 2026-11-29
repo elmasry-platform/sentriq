@@ -188,6 +188,7 @@ drop function if exists private.evidence_file_max_bytes();
 drop function if exists private.evidence_inspection_max_bytes();
 drop function if exists private.evidence_max_files();
 drop function if exists private.evidence_allow_unscanned();
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
 alter table hse.evidence_files drop constraint if exists evidence_original_sha256_check;
@@ -284,6 +285,7 @@ alter table hse.evidence_files drop constraint if exists evidence_scan_sha256_ch
 alter table hse.evidence_files add constraint evidence_scan_sha256_check check (scan_sha256 is null or scan_sha256 ~ '^[0-9a-f]{64}$');
 create unique index if not exists evidence_client_request_uidx on hse.evidence_files (tenant_id, uploaded_by, client_request_id) where client_request_id is not null;
 create index if not exists evidence_inspection_idx on hse.evidence_files (tenant_id, inspection_id) where inspection_id is not null;
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files add constraint evidence_scan_state_check check (scan_state in ('clean', 'infected', 'not_scanned'));
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
@@ -1200,6 +1202,7 @@ drop function if exists private.evidence_file_max_bytes();
 drop function if exists private.evidence_inspection_max_bytes();
 drop function if exists private.evidence_max_files();
 drop function if exists private.evidence_allow_unscanned();
+drop trigger if exists b_evidence_stamp_times on hse.evidence_files; -- 090 trigger depends on scan_state
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
 alter table hse.evidence_files drop constraint if exists evidence_original_sha256_check;

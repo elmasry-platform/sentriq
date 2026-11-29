@@ -74,9 +74,9 @@ reset role;
 update hse.evidence_files set status='confirmed', confirmed_at=now() where id in (current_setting('t.g1')::uuid,current_setting('t.g2')::uuid,current_setting('t.g7')::uuid);
 update hse.evidence_files set superseded_by=current_setting('t.g1')::uuid where id=current_setting('t.g2')::uuid;
 update hse.evidence_files set status='rejected' where id in (current_setting('t.g6')::uuid,current_setting('t.g7')::uuid);
-update hse.evidence_files set created_at=now()-interval '2 days' where id=current_setting('t.g4')::uuid;
-update hse.evidence_files set created_at=now()-interval '10 days' where id=current_setting('t.g8')::uuid;
-update hse.evidence_files set created_at=now()-interval '10 days' where id in (current_setting('t.g6')::uuid,current_setting('t.g7')::uuid,current_setting('t.g2')::uuid);
+update hse.evidence_files set created_at=now()-interval '2 days', last_upload_activity_at=now()-interval '2 days' where id=current_setting('t.g4')::uuid;
+update hse.evidence_files set created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days' where id=current_setting('t.g8')::uuid;
+update hse.evidence_files set created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days', rejected_at=case when status='rejected' then now()-interval '10 days' else rejected_at end where id in (current_setting('t.g6')::uuid,current_setting('t.g7')::uuid,current_setting('t.g2')::uuid);
 select set_config('t.aud',(select count(*) from audit.events)::text,true), set_config('t.rows',(select count(*) from hse.evidence_files)::text,true);
 grant usage on schema extensions to sentriq_evidence_worker; grant execute on all functions in schema extensions to sentriq_evidence_worker; -- test fixture only (rolled back)
 set local role sentriq_evidence_worker;
@@ -116,7 +116,7 @@ select extensions.is((select count(*)::int from hse.evidence_cleanup_log where a
 set local role sentriq_evidence_worker;
 select extensions.is(api.evidence_worker_cleanup_done(array[current_setting('t.g6')::uuid]),1,'Y1 positive control: the listed g6 is accepted');
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g6')::uuid])$$,'22023','evidence_cleanup_not_allowed','Y2 the same id twice is refused');
-select extensions.is((api.evidence_worker_cleanup(true))->'storageKeys',to_jsonb(array[current_setting('t.k8')]),'Y3 g6 is no longer listed; g8 (rejected by the real run, 10 days old) is');
+select extensions.is((api.evidence_worker_cleanup(true))->'storageKeys','[]'::jsonb,'Y3 g6 is no longer listed; g8 (rejected by the real run just now, 7 days run from rejected_at) is not listed yet');
 reset role;
 select extensions.is((select count(*)::int from audit.events where action_key='hse.evidence.object_deleted'),1,'Y4 one audit row for the deletion');
 select extensions.is((select array(select p.proname::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='api' and has_function_privilege('sentriq_evidence_worker',p.oid,'execute') and p.proname like 'evidence_%' order by 1)),array['evidence_worker_cleanup','evidence_worker_cleanup_done','evidence_worker_pending_scans','evidence_worker_quarantine','evidence_worker_quarantine_done','evidence_worker_report_scan'],'G1 the exact list of api functions the worker role can execute (6)');
@@ -140,7 +140,8 @@ reset role;
 alter table hse.evidence_scan_results disable trigger evidence_scan_results_append_only; -- test fixture only (rolled back)
 update hse.evidence_scan_results set scanned_at = now() - interval '31 days' where evidence_id in (current_setting('t.g10')::uuid, current_setting('t.g11')::uuid);
 update hse.evidence_scan_results set scanned_at = now() - interval '3 days' where evidence_id = current_setting('t.g12')::uuid;
-update hse.evidence_files set created_at = now() - interval '100 days' where id in (current_setting('t.g9')::uuid, current_setting('t.g12')::uuid);
+update hse.evidence_files set created_at = now() - interval '100 days', last_upload_activity_at = now() - interval '100 days', rejected_at = now() - interval '100 days' where id in (current_setting('t.g9')::uuid, current_setting('t.g12')::uuid);
+update hse.evidence_files set rejected_at = now() - interval '3 days' where id = current_setting('t.g12')::uuid; -- 090: the 7 days run from rejected_at
 select set_config('t.k9',(select storage_key from hse.evidence_files where id=current_setting('t.g9')::uuid),true), set_config('t.k10',(select storage_key from hse.evidence_files where id=current_setting('t.g10')::uuid),true), set_config('t.k11',(select storage_key from hse.evidence_files where id=current_setting('t.g11')::uuid),true), set_config('t.k12',(select storage_key from hse.evidence_files where id=current_setting('t.g12')::uuid),true);
 insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-evidence',storage_key,uploaded_by,uploaded_by::text,jsonb_build_object('size','10','mimetype','image/png','eTag','e-'||file_name) from hse.evidence_files where id in (current_setting('t.g9')::uuid,current_setting('t.g10')::uuid,current_setting('t.g11')::uuid);
 set local role sentriq_evidence_worker;
@@ -156,10 +157,12 @@ insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sent
 set local role sentriq_evidence_worker;
 select extensions.throws_ok($$select api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid,current_setting('t.g11')::uuid])$$,'22023','evidence_object_still_present','Q3 one bad id fails the whole call');
 select extensions.is(api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid,current_setting('t.g10')::uuid]),2,'Q4 positive control: g9 and g10 moved, both accepted');
+reset role; update hse.evidence_cleanup_log set done_at = now() - interval '31 days' where evidence_id = current_setting('t.g10')::uuid and action = 'quarantined'; -- 090 fixture: the 30 days run from the quarantine move
+set local role sentriq_evidence_worker;
 select extensions.throws_ok($$select api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid])$$,'22023','evidence_quarantine_not_allowed','Q5 the same id twice is refused');
 select extensions.is((select count(*)::int from jsonb_array_elements(api.evidence_worker_quarantine())),1,'Q6 only g11 is still to be moved');
 select extensions.is((api.evidence_worker_cleanup(true))->'quarantineKeys',to_jsonb(array[current_setting('t.k10')]),'Q7 only g10 (infected 31 days ago, in quarantine) is listed for deletion; g9 is too young, g11 is 31 days old but not in quarantine');
-select extensions.is((api.evidence_worker_cleanup(true))->'storageKeys',to_jsonb(array[current_setting('t.k8')]),'Q8 an infected file is never in the 7 day list, even when 100 days old (g9)');
+select extensions.is((api.evidence_worker_cleanup(true))->'storageKeys','[]'::jsonb,'Q8 an infected file is never in the 7 day list, even when 100 days old (g9)');
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g9')::uuid])$$,'22023','evidence_cleanup_not_allowed','Q9 cleanup_done refuses an infected file younger than 30 days');
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g11')::uuid])$$,'22023','evidence_cleanup_not_allowed','Q10 cleanup_done refuses an infected file that is 31 days old but not in quarantine');
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g10')::uuid])$$,'22023','evidence_object_still_present','Q11 g10 is due but its quarantine object is still there: refused');
@@ -181,6 +184,7 @@ select extensions.ok((select bool_and((x->>'createdAt') is not null and (x->>'in
 select extensions.is((private.evidence_infected_retention())::text||'/'||(private.evidence_rejected_retention())::text,'30 days/7 days','Q18 retention constants: infected 30 days, rejected 7 days');
 select extensions.is((select private.evidence_object_deletable(e) from hse.evidence_files e where e.id=current_setting('t.g12')::uuid),false,'Q19 type_rejected 3 days ago: not deletable (the 7 days run from the scan, not from creation 100 days ago)');
 update hse.evidence_scan_results set scanned_at = now() - interval '8 days' where evidence_id = current_setting('t.g12')::uuid;
+update hse.evidence_files set rejected_at = now() - interval '8 days' where id = current_setting('t.g12')::uuid;
 select extensions.is((select private.evidence_object_deletable(e) from hse.evidence_files e where e.id=current_setting('t.g12')::uuid),true,'Q20 type_rejected 8 days ago: deletable');
 
 -- ===== v4: no object at all, a late infected result on an expired row, other readers =====
@@ -188,7 +192,7 @@ reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0
 select set_config('t.g13',(api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000a1','g13.png','image/png',10))->>'evidenceId',true);
 select set_config('t.g14',(api.evidence_create_intent('9a000000-0000-0000-0000-00000000000a','finding','97000000-0000-0000-0000-0000000000a1','g14.png','image/png',10))->>'evidenceId',true);
 reset role;
-update hse.evidence_files set status='rejected', created_at=now()-interval '10 days' where id=current_setting('t.g14')::uuid; -- expired and past the 7 days
+update hse.evidence_files set status='rejected', created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days', rejected_at=now()-interval '10 days' where id=current_setting('t.g14')::uuid; -- expired and past the 7 days
 set local role sentriq_evidence_worker;
 select api.evidence_worker_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.g13')::uuid,'infected');
 select extensions.lives_ok($$select api.evidence_worker_report_scan('9a000000-0000-0000-0000-00000000000a',current_setting('t.g14')::uuid,'infected')$$,'Q21 a late infected result on an expired (rejected) row is accepted');

@@ -190,7 +190,7 @@ select extensions.is((extensions.x($q$select api.evidence_create_intent('e100000
 reset role;
 select set_config('ev.d',(select id::text from hse.evidence_files where client_request_id='e7000000-0000-0000-0000-000000000011'),true);
 reset role; set local session_replication_role = replica;
-update hse.evidence_files set created_at = now() - interval '30 days' where id=current_setting('ev.d')::uuid;
+update hse.evidence_files set created_at = now() - interval '30 days', last_upload_activity_at = now() - interval '30 days' where id=current_setting('ev.d')::uuid;
 set local session_replication_role = origin;
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000005',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.x($q$select api.evidence_confirm('e1000000-0000-0000-0000-00000000000a',current_setting('ev.d')::uuid,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')::text$q$)),'ERR/22023/evidence_pending_expired/H:','C11 an expired pending record cannot be confirmed');
