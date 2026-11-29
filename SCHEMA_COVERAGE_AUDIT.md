@@ -21,16 +21,16 @@ The strongest architecture direction is already present: platform operators are 
 
 ### Follow-up security remediation status
 
-The architecture findings below describe the verified audit baseline at `31368375fa4c4fcafd9f5a6d2078b2dc79ced854`; their evidence is retained as history. The follow-up branch `codex/foundation-security-remediation` adds forward migration `202611200002_foundation_security_remediation.sql`. F-01 direct membership writes and activation are closed locally; F-02 module grants are tenant-scoped and member-specific feature grants remain behind their parent module; F-03 exact fixture cleanup works on success and injected failure; P-05 default function ACLs and catalog allowlists are enforced. See `REMEDIATION_RESULTS.md` and `SECURITY_REVIEW.md` for test evidence and remaining hosted/backend gates.
+The architecture findings below describe the verified audit baseline at `31368375fa4c4fcafd9f5a6d2078b2dc79ced854`; their evidence is retained as history. The follow-up branch `codex/foundation-security-remediation` adds forward migration `20261122174229_202611200002_foundation_security_remediation.sql`. F-01 direct membership writes and activation are closed locally; F-02 module grants are tenant-scoped and member-specific feature grants remain behind their parent module; F-03 exact fixture cleanup works on success and injected failure; P-05 default function ACLs and catalog allowlists are enforced. See `REMEDIATION_RESULTS.md` and `SECURITY_REVIEW.md` for test evidence and remaining hosted/backend gates.
 
 ### Migration chain
 
 | Migration | Tables created | Scope |
 |---|---:|---|
-| 202611190001_sentriq_hse.sql | 22 | Shared core and IAM baseline, nine HSE tables, audit ledger, RLS, HSE authorization helpers/workflows, private evidence bucket, and 12 compatibility views. |
-| 202611190002_commercial_entitlements_rbac.sql | 15 | Plans/features/subscriptions/grants/usage/invoices/payments, normalized roles and assignments, invitations, commercial RPCs, and expanded audit fields. |
-| 202611190003_security_remediation.sql | 2 | Role-assignment site and organizational-unit scope bindings, entitlement/RLS corrections, and audit coverage. |
-| 202611200001_database_stabilization.sql | 0 | Forward-only lifecycle, entitlement, invitation, idempotency, and concurrency corrections. |
+| 20261122174208_202611190001_sentriq_hse.sql | 22 | Shared core and IAM baseline, nine HSE tables, audit ledger, RLS, HSE authorization helpers/workflows, private evidence bucket, and 12 compatibility views. |
+| 20261122174223_202611190002_commercial_entitlements_rbac.sql | 15 | Plans/features/subscriptions/grants/usage/invoices/payments, normalized roles and assignments, invitations, commercial RPCs, and expanded audit fields. |
+| 20261122174225_202611190003_security_remediation.sql | 2 | Role-assignment site and organizational-unit scope bindings, entitlement/RLS corrections, and audit coverage. |
+| 20261122174227_202611200001_database_stabilization.sql | 0 | Forward-only lifecycle, entitlement, invitation, idempotency, and concurrency corrections. |
 
 ### Exact application-owned table inventory
 

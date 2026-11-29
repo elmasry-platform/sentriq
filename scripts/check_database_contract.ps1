@@ -2,22 +2,22 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $migrations = Get-ChildItem (Join-Path $root 'supabase/migrations') -Filter '*.sql' | Sort-Object Name
 $sql = (($migrations | ForEach-Object { Get-Content -Raw $_.FullName }) -join "`n").ToLowerInvariant()
-$forwardMigrations = @($migrations | Where-Object { $_.Name -ne '202611190001_sentriq_hse.sql' })
+$forwardMigrations = @($migrations | Where-Object { $_.Name -ne '20261122174208_202611190001_sentriq_hse.sql' })
 $forwardSql = (($forwardMigrations | ForEach-Object { Get-Content -Raw $_.FullName }) -join "`n").ToLowerInvariant()
-$remediationMigration = Join-Path $root 'supabase/migrations/202611200002_foundation_security_remediation.sql'
+$remediationMigration = Join-Path $root 'supabase/migrations/20261122174229_202611200002_foundation_security_remediation.sql'
 $remediationSql = (Get-Content -Raw $remediationMigration).ToLowerInvariant()
-$phase1SecurityMigration = Join-Path $root 'supabase/migrations/202611230001_phase1_permission_and_tenant_guards.sql'
+$phase1SecurityMigration = Join-Path $root 'supabase/migrations/20261122174243_202611230001_phase1_permission_and_tenant_guards.sql'
 $phase1SecuritySql = (Get-Content -Raw $phase1SecurityMigration).ToLowerInvariant()
-$legacyAuthorizationMigration = Join-Path $root 'supabase/migrations/202611240001_legacy_hse_authorization_refactor.sql'
+$legacyAuthorizationMigration = Join-Path $root 'supabase/migrations/20261122174252_202611240001_legacy_hse_authorization_refactor.sql'
 $legacyAuthorizationSql = (Get-Content -Raw $legacyAuthorizationMigration).ToLowerInvariant()
 $permissionCompletionMigrations = @(
-  '202611240002_phase1_permission_completion.sql',
-  '202611240003_phase1_profile_version_cursor.sql',
-  '202611240004_phase1_permission_policy_acl.sql',
-  '202611240005_phase1_profile_target_alias.sql',
-  '202611240006_phase1_profile_version_query_alias.sql',
-  '202611240007_phase1_rls_initplan_optimization.sql',
-  '202611240008_phase1_member_permission_rls_initplan.sql'
+  '20261122174708_202611240002_phase1_permission_completion.sql',
+  '20261122175343_202611240003_phase1_profile_version_cursor.sql',
+  '20261122175517_202611240004_phase1_permission_policy_acl.sql',
+  '20261122175953_202611240005_phase1_profile_target_alias.sql',
+  '20261122180052_202611240006_phase1_profile_version_query_alias.sql',
+  '20261122180751_phase1_rls_initplan_optimization.sql',
+  '20261122181041_phase1_member_permission_rls_initplan.sql'
 )
 $permissionCompletionSql = (($permissionCompletionMigrations | ForEach-Object {
   Get-Content -Raw (Join-Path $root "supabase/migrations/$_")

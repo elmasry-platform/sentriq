@@ -8,10 +8,10 @@
 
 | Migration | Work and disposition |
 |---|---|
-| `202611190001_sentriq_hse.sql` | Corrected only the missing closing parentheses at the end of the `private.can_access_hse()` entitlement predicate. This is a syntax-only repair; its predicates and behavior are unchanged. The task's migration review found no evidence of deployment: the feature branch is unmerged, no remote Supabase project is linked, and no deployment workflow/record is present in this repository. The supplied request explicitly authorizes this narrow fix on this branch. |
-| `202611190002_commercial_entitlements_rbac.sql` | Preserved as already implemented on this unmerged branch. It provides normalized commercial plans, subscriptions, grants, usage, invoicing, multi-role RBAC, invitations, and audit. Its ACL ordering correction from the prior implementation remains after the invoice RPC definition. |
-| `202611190003_security_remediation.sql` | Preserved as already implemented on this unmerged branch. It adds effective entitlement checks, assignment-bound site/org scopes, tighter commercial RLS, invitation lifecycle handling, and security/audit corrections. |
-| `202611200001_database_stabilization.sql` | Added forward-only hardening: active plan/tenant/member checks; active/trialing subscription periods; retired-plan denial; global usage idempotency; concurrency-safe quota accounting; exact retry replay and conflict rejection; one-time invoice lines/totals; explicit subscription transitions and replacement behavior; grant status controls and immutable grant terms; scope and membership-reactivation cleanup; serialized invitation creation/acceptance; and Owner-only Subowner lifecycle enforcement. Existing rows and legacy entitlement records are retained. |
+| `20261122174208_202611190001_sentriq_hse.sql` | Corrected only the missing closing parentheses at the end of the `private.can_access_hse()` entitlement predicate. This is a syntax-only repair; its predicates and behavior are unchanged. The task's migration review found no evidence of deployment: the feature branch is unmerged, no remote Supabase project is linked, and no deployment workflow/record is present in this repository. The supplied request explicitly authorizes this narrow fix on this branch. |
+| `20261122174223_202611190002_commercial_entitlements_rbac.sql` | Preserved as already implemented on this unmerged branch. It provides normalized commercial plans, subscriptions, grants, usage, invoicing, multi-role RBAC, invitations, and audit. Its ACL ordering correction from the prior implementation remains after the invoice RPC definition. |
+| `20261122174225_202611190003_security_remediation.sql` | Preserved as already implemented on this unmerged branch. It adds effective entitlement checks, assignment-bound site/org scopes, tighter commercial RLS, invitation lifecycle handling, and security/audit corrections. |
+| `20261122174227_202611200001_database_stabilization.sql` | Added forward-only hardening: active plan/tenant/member checks; active/trialing subscription periods; retired-plan denial; global usage idempotency; concurrency-safe quota accounting; exact retry replay and conflict rejection; one-time invoice lines/totals; explicit subscription transitions and replacement behavior; grant status controls and immutable grant terms; scope and membership-reactivation cleanup; serialized invitation creation/acceptance; and Owner-only Subowner lifecycle enforcement. Existing rows and legacy entitlement records are retained. |
 
 ## Confirmed defect and corrections
 
@@ -25,8 +25,8 @@ Migration 004 also closes correctness gaps found during the stabilization review
 - `.gitignore` — exclude Supabase CLI's generated local `.branches/` and `.temp/` state.
 - `scripts/check_database_contract.ps1` — check security/migration markers, CI harness presence, and exact pgTAP plan count.
 - `scripts/test_database_concurrency.ps1` — use independent local PostgreSQL sessions to test quota, usage idempotency, invoice idempotency, and concurrent invitation acceptance.
-- `supabase/migrations/202611190001_sentriq_hse.sql` — the syntax-only correction described above.
-- `supabase/migrations/202611200001_database_stabilization.sql` — forward-only database corrections.
+- `supabase/migrations/20261122174208_202611190001_sentriq_hse.sql` — the syntax-only correction described above.
+- `supabase/migrations/20261122174227_202611200001_database_stabilization.sql` — forward-only database corrections.
 - `supabase/tests/database/entitlements_rbac.test.sql` — expanded to 197 synchronized pgTAP assertions.
 - `DATABASE_COMPATIBILITY.md` and `supabase/README.md` — updated migration, Supabase dependency, rollout, and integration contracts.
 - `IMPLEMENTATION_REPORT.md` — this report.
@@ -62,4 +62,4 @@ The first GitHub run [44635637902](https://github.com/elmasry-platform/sentriq/a
 
 ## Foundation security remediation follow-up
 
-The prior implementation results above describe the earlier changeset and are preserved as historical evidence. On `codex/foundation-security-remediation`, forward migration `202611200002_foundation_security_remediation.sql` closes F-01 and F-02, P-05 defaults/catalog checks are added, and F-03 cleanup is deterministic on success and injected failure. The expanded 242-assertion pgTAP suite passed three times after a fresh reset; the repeat sequence, actual-role security probes, catalog checks, failure cleanup check, and database lint all passed locally. Current SHA, CI run, PR link, and remaining integration gates are in `REMEDIATION_RESULTS.md`.
+The prior implementation results above describe the earlier changeset and are preserved as historical evidence. On `codex/foundation-security-remediation`, forward migration `20261122174229_202611200002_foundation_security_remediation.sql` closes F-01 and F-02, P-05 defaults/catalog checks are added, and F-03 cleanup is deterministic on success and injected failure. The expanded 242-assertion pgTAP suite passed three times after a fresh reset; the repeat sequence, actual-role security probes, catalog checks, failure cleanup check, and database lint all passed locally. Current SHA, CI run, PR link, and remaining integration gates are in `REMEDIATION_RESULTS.md`.
