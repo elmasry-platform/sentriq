@@ -1,4 +1,4 @@
--- 202611250102 rollback (DRAFT). Packaged with the 102 migration on branch de/tg05-title-guard-packaging; not run anywhere. Restores the 087 body. On TEST replace the body by the byte copy read in TG_01 if its md5 differs from ce8b985d245e1ed0d4bb7b3c70f9d43d.
+-- 202611250102 rollback (DRAFT). Packaged with the 102 migration on branch codex/tg05-title-guard-packaging; not run anywhere. Restores the 087 body. On TEST replace the body by the byte copy read in TG_01 if its md5 differs from ce8b985d245e1ed0d4bb7b3c70f9d43d.
 CREATE OR REPLACE FUNCTION private.sync_apply_op(p_op jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql

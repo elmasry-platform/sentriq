@@ -1,7 +1,13 @@
 # TG_05 packaging note: title guard 202611250102, options A and B (v2)
 
-Status: description only. Nothing applied by me. No recommendation, no pick. The owner decides.
-Branch: de/tg05-title-guard-packaging. Base commit b8bb22d2 (codex/g5-test-fixes). Main is not touched. Not pushed.
+Status: the owner chose option B (Telegram 43974664, 1 Dec 2026). Nothing applied by me. No merge. This note keeps both options described so the record shows what B means.
+Branch: codex/tg05-title-guard-packaging. Base commit b8bb22d2 (codex/g5-test-fixes). Pushed for CI only. Main is not touched.
+
+## Owner decision (Telegram 43974664, 1 Dec 2026)
+- Option B: 202611250102 is added to the repository as an official migration and recorded by the usual migration runner, not by a manual history row.
+- The branch may be pushed and CI may run. No merge.
+- No new application of 102 on TEST now. Any write that settles the migration history needs a baseline, the Reviewer's review and a separate report before it happens.
+- 096-101 must also be represented in the repo, from their actual source, on a separate branch and as separate work. No guessed files and no SQL rebuilt from memory.
 
 ## Current state of TEST, as reported by Main and Backend (not measured by me)
 - TG_02 is already applied on TEST at 01:01:46Z, and re-applied at 11:08:11Z after the TG_03 rehearsal.
@@ -44,4 +50,4 @@ Rollback: the same rollback file, run by hand, because the runner does not track
 ## Open items
 - 096-101 are not in the repo. Whether to package them too is a separate question and it affects both options.
 - Which runner TEST uses (db push or a hand-run transaction) is not established. Nobody has shown how 096-101 were applied to TEST; any statement that 102 would follow the same method as those files is unverified.
-- The branch name decides whether CI runs: a push to codex/** triggers the workflow, a push to de/** does not until a pull request is opened.
+- This branch is under codex/**, so the push triggers the existing workflow. No pull request is opened and no merge is allowed. Whatever CI reports is a result of that run only.
