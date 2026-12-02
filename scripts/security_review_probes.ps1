@@ -77,9 +77,9 @@ values('$updateB','$tenantB','$actionB','$superBMembership','$superB','open');
 insert into hse.follow_ups(id,tenant_id,action_id,title,owner_membership_id,due_at)
 values('$followUpB','$tenantB','$actionB','Audit follow-up','$superBMembership',now()+interval '1 day');
 insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status)
-values('$evidenceB','$tenantB','$siteB','finding','$findingB','$evidenceKeyB','audit-evidence.txt','text/plain',12,'$superB','confirmed');
+values('$evidenceB','$tenantB','$siteB','finding','$findingB','$evidenceKeyB','audit-evidence.png','image/png',12,'$superB','confirmed');
 insert into storage.objects(bucket_id,name,metadata)
-values('sentriq-hse-evidence','$evidenceKeyB','{"mimetype":"text/plain"}'::jsonb);
+values('sentriq-hse-evidence','$evidenceKeyB','{"mimetype":"image/png"}'::jsonb);
 insert into audit.events(tenant_id,actor_user_id,action_key,record_type,summary)
 values('$tenantA','$superA','audit.probe','hse.form_templates','{}'::jsonb);
 
