@@ -5,6 +5,8 @@ grant execute on all functions in schema extensions to anon, authenticated, serv
 grant select, insert, update, delete on storage.objects to authenticated, anon; -- test fixture only: the local stub has no grant (real Supabase has); rows are then filtered by row level security (rolled back)
 create function public.zz_rows(q text) returns int language plpgsql as $f$ declare n int; begin execute q; get diagnostics n = row_count; return n; end $f$; -- test helper (rolled back)
 grant execute on function public.zz_rows(text) to authenticated;
+create function public.zz_err(q text) returns text language plpgsql as $f$ begin execute q; return 'ok'; exception when others then return 'ERR/'||sqlstate||'/'||sqlerrm; end $f$; -- test helper (rolled back)
+grant execute on function public.zz_err(text) to authenticated;
 select extensions.plan(26);
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009d1','authenticated','authenticated','worker@example.test','',now(),'{}','{}',now(),now()),
@@ -30,14 +32,14 @@ select extensions.is((select count(*)::int from storage.objects where bucket_id=
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-quarantine'),1,'W2 and the quarantine bucket');
 select extensions.is((select count(*)::int from storage.objects where bucket_id='zz-other'),0,'W3 it does not see any other bucket');
 select extensions.is(public.zz_rows($q$update storage.objects set name=name||'x' where bucket_id='zz-other'$q$),0,'W4 it cannot update an object in another bucket');
-select extensions.is(public.zz_rows($q$delete from storage.objects where bucket_id='zz-other'$q$),0,'W5 it cannot delete an object in another bucket');
+select extensions.is(public.zz_err($q$delete from storage.objects where bucket_id='zz-other'$q$),'ERR/42501/Direct deletion from storage tables is not allowed. Use the Storage API instead.','W5 it cannot delete an object in another bucket (SQL deletion blocked by the storage stack (42501))');
 select extensions.throws_ok($$insert into storage.objects(bucket_id,name) values ('zz-other','t/s/o2')$$,'42501',null,'W6 it cannot write into another bucket');
 select extensions.throws_ok($$insert into storage.objects(bucket_id,name) values ('sentriq-hse-evidence','t/s/ev3')$$,'42501',null,'W7 it cannot write into the evidence bucket (users upload there, the Worker does not)');
 select extensions.lives_ok($$insert into storage.objects(bucket_id,name) values ('sentriq-hse-quarantine','t/s/q2')$$,'W8 it can write into the quarantine bucket (copy)');
 select extensions.is(public.zz_rows($q$update storage.objects set bucket_id='sentriq-hse-quarantine' where bucket_id='sentriq-hse-evidence' and name='t/s/ev1'$q$),0,'W9 it cannot move an object that has no infected evidence row (089 binds the move to private.evidence_quarantine_due)');
 select extensions.is(public.zz_rows($q$update storage.objects set bucket_id='sentriq-hse-evidence' where bucket_id='sentriq-hse-quarantine' and name='t/s/q1'$q$),0,'W10 it cannot move an object out of quarantine');
 select extensions.is(public.zz_rows($q$update storage.objects set bucket_id='zz-other' where bucket_id='sentriq-hse-evidence' and name='t/s/ev2'$q$),0,'W11 it cannot move an evidence object into another bucket (no row is allowed to change)');
-select extensions.is(public.zz_rows($q$delete from storage.objects where bucket_id in ('sentriq-hse-evidence','sentriq-hse-quarantine') and name in ('t/s/ev2','t/s/q1')$q$),0,'W12 it cannot delete objects that have no deletable evidence row (089)');
+select extensions.is(public.zz_err($q$delete from storage.objects where bucket_id in ('sentriq-hse-evidence','sentriq-hse-quarantine') and name in ('t/s/ev2','t/s/q1')$q$),'ERR/42501/Direct deletion from storage tables is not allowed. Use the Storage API instead.','W12 it cannot delete objects that have no deletable evidence row (089; the stack blocks every direct delete before RLS)');
 select extensions.is((select count(*)::int from hse.evidence_files),0,'W13 it cannot read another tenant row (hse.evidence_files)');
 select extensions.is((select count(*)::int from core.tenants),0,'W14 it sees no tenant');
 select extensions.throws_ok($$select api.evidence_get_download('9c000000-0000-0000-0000-00000000000c','9c400000-0000-0000-0000-0000000000e1')$$,'42501','insufficient_privilege','W15 the app function refuses it (no membership, no permission)');
@@ -48,7 +50,7 @@ select extensions.is((select count(*)::int from iam.memberships where user_id='0
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009d2',true); set local role authenticated;
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-quarantine'),0,'U1 a normal user sees nothing in quarantine');
 select extensions.throws_ok($$insert into storage.objects(bucket_id,name) values ('sentriq-hse-quarantine','t/s/u1')$$,'42501',null,'U2 a normal user cannot write into quarantine');
-select extensions.is(public.zz_rows($q$update storage.objects set name=name||'x' where bucket_id='sentriq-hse-quarantine'$q$)+public.zz_rows($q$delete from storage.objects where bucket_id='sentriq-hse-quarantine'$q$),0,'U3 a normal user cannot update or delete in quarantine');
+select extensions.is(public.zz_rows($q$update storage.objects set name=name||'x' where bucket_id='sentriq-hse-quarantine'$q$)::text||'/'||public.zz_err($q$delete from storage.objects where bucket_id='sentriq-hse-quarantine'$q$),'0/ERR/42501/Direct deletion from storage tables is not allowed. Use the Storage API instead.','U3 a normal user cannot update (0 rows) or delete (SQL deletion blocked by the storage stack (42501)) in quarantine');
 reset role;
 select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and 'authenticated'=any(p.roles) and (coalesce(p.qual,'')||coalesce(p.with_check,'')) like '%sentriq-hse-quarantine%' and (coalesce(p.qual,'')||coalesce(p.with_check,'')) not like '%is_evidence_worker%' and (coalesce(p.qual,'')||coalesce(p.with_check,'')) not like '%worker_may_%'),0,'U4 every policy that names the quarantine bucket also requires the Worker user');
 select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and not ((coalesce(p.qual,'')||coalesce(p.with_check,'')) like '%bucket_id = ''sentriq-hse-evidence''%' or (coalesce(p.qual,'')||coalesce(p.with_check,'')) like '%is_evidence_worker%' or (coalesce(p.qual,'')||coalesce(p.with_check,'')) like '%worker_may_%')),0,'U5 no policy on storage.objects reaches any other bucket');
