@@ -54,7 +54,12 @@ jobs:
       - name: Run pgTAP a third time without resetting the database
         run: supabase test db --local
       - name: Lint the migrated local database
-        run: supabase db lint --local --fail-on error
+        run: |
+          echo "Functions in schemas linted before scoping (product schemas + extensions):"
+          docker exec supabase_db_sentriq psql -U postgres -d postgres -tAc "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = any('{api,audit,core,extensions,hse,iam,private,public}'::text[])"
+          echo "Functions in product schemas linted after scoping:"
+          docker exec supabase_db_sentriq psql -U postgres -d postgres -tAc "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = any('{api,audit,core,hse,iam,private,public}'::text[])"
+          supabase db lint --local --fail-on error --schema api,audit,core,hse,iam,private,public
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
