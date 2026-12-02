@@ -78,7 +78,7 @@ update hse.evidence_files set created_at=now()-interval '2 days', last_upload_ac
 update hse.evidence_files set created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days' where id=current_setting('t.g8')::uuid;
 update hse.evidence_files set created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days', rejected_at=case when status='rejected' then now()-interval '10 days' else rejected_at end where id in (current_setting('t.g6')::uuid,current_setting('t.g7')::uuid,current_setting('t.g2')::uuid);
 select set_config('t.aud',(select count(*) from audit.events)::text,true), set_config('t.rows',(select count(*) from hse.evidence_files)::text,true);
-grant usage on schema extensions to sentriq_evidence_worker; grant execute on all functions in schema extensions to sentriq_evidence_worker; -- test fixture only (rolled back)
+grant usage on schema extensions to sentriq_evidence_worker; grant execute on all functions in schema extensions to sentriq_evidence_worker; grant sentriq_evidence_worker to current_user; -- test fixture only (rolled back); the role grant lets the session role SET ROLE to the worker role
 set local role sentriq_evidence_worker;
 select extensions.is((api.evidence_worker_cleanup())->>'dryRun','true','D1 dry run is the default');
 reset role;
@@ -151,9 +151,7 @@ select extensions.is((select distinct x->>'toBucket' from jsonb_array_elements(a
 set local role sentriq_evidence_worker;
 select extensions.throws_ok($$select api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid])$$,'22023','evidence_object_still_present','Q2 the object is still in the user bucket: refused');
 reset role;
-delete from storage.objects where bucket_id='sentriq-hse-evidence' and name in (current_setting('t.k9'),current_setting('t.k10'));
-reset role;
-insert into storage.objects(bucket_id,name,owner,owner_id,metadata) select 'sentriq-hse-quarantine',storage_key,uploaded_by,uploaded_by::text,'{}'::jsonb from hse.evidence_files where id in (current_setting('t.g9')::uuid,current_setting('t.g10')::uuid);
+update storage.objects set bucket_id='sentriq-hse-quarantine' where bucket_id='sentriq-hse-evidence' and name in (current_setting('t.k9'),current_setting('t.k10')); -- test fixture: simulates the backend move to quarantine (the stack forbids direct deletes)
 set local role sentriq_evidence_worker;
 select extensions.throws_ok($$select api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid,current_setting('t.g11')::uuid])$$,'22023','evidence_object_still_present','Q3 one bad id fails the whole call');
 select extensions.is(api.evidence_worker_quarantine_done(array[current_setting('t.g9')::uuid,current_setting('t.g10')::uuid]),2,'Q4 positive control: g9 and g10 moved, both accepted');
@@ -167,7 +165,7 @@ select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[curr
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g11')::uuid])$$,'22023','evidence_cleanup_not_allowed','Q10 cleanup_done refuses an infected file that is 31 days old but not in quarantine');
 select extensions.throws_ok($$select api.evidence_worker_cleanup_done(array[current_setting('t.g10')::uuid])$$,'22023','evidence_object_still_present','Q11 g10 is due but its quarantine object is still there: refused');
 reset role;
-delete from storage.objects where bucket_id='sentriq-hse-quarantine' and name=current_setting('t.k10');
+update storage.objects set bucket_id='sentriq-hse-evidence', name='zz-backend-deleted-'||name where bucket_id='sentriq-hse-quarantine' and name=current_setting('t.k10'); -- test fixture: simulates the backend deletion via the Storage API (direct deletes are blocked by the stack)
 set local role sentriq_evidence_worker;
 select extensions.is(api.evidence_worker_cleanup_done(array[current_setting('t.g10')::uuid]),1,'Q12 positive control: g10 deleted from quarantine, accepted');
 select extensions.is((api.evidence_worker_cleanup(true))->'quarantineKeys','[]'::jsonb,'Q13 nothing left to delete from quarantine');
