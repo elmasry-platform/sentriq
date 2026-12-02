@@ -80,7 +80,7 @@ select extensions.is(((select count(*) from private.schedule_dates('daily',1,dat
 select extensions.is(((select count(*) from private.schedule_dates('monthly',1,date '2030-01-31',null,date '2030-01-01',date '2030-06-30'))::text),$e$6$e$,'H13 control: monthly from the 31st returns 6 dates');
 insert into hse.inspection_schedules select (jsonb_populate_record(null::hse.inspection_schedules, to_jsonb(s) || '{"id":"e7000000-0000-0000-0000-000000000b03","timezone":"Mars/Base","title":"bad tz","created_at":"2000-01-01T00:00:00Z"}'::jsonb)).* from hse.inspection_schedules s where s.id = current_setting('s88.a')::uuid;
 select set_config('s88.before',(select count(*) from hse.inspection_occurrences)::text,true);
-select set_config('s88.ret',extensions.x($q$select private.schedule_generate(current_date + 60, null)::text$q$),true);
+do $d$ begin perform set_config('s88.ret',extensions.x($q$select private.schedule_generate(current_date + 60, null)::text$q$),true); end $d$;
 select extensions.ok((current_setting('s88.ret') ~ '^ok:[0-9]+$'),'H14 one failing schedule does not stop the run');
 select extensions.is((current_setting('s88.ret')),'ok:' || ((select count(*) from hse.inspection_occurrences)::int - current_setting('s88.before')::int)::text,'H14b the returned count equals the drafts that were kept');
 select extensions.ok(((select count(*) from hse.inspection_occurrences where schedule_id = 'e7000000-0000-0000-0000-000000000b03') = 0),'H15 the failing schedule left no partial rows');

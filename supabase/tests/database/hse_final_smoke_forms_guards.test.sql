@@ -129,7 +129,7 @@ select extensions.is((extensions.x($q$update hse.form_templates set status='publ
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000007',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((extensions.x($q$select api.form_approve_publish(current_setting('t74.d')::uuid,(select revision from hse.form_templates where id=current_setting('t74.d')::uuid))::text$q$)),'ERR/42501/form_approve_not_permitted/H:','GD4 a member without the approve key cannot approve (version guard)');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
-select extensions.x($q$select api.form_approve_publish(current_setting('t74.d')::uuid,(select revision from hse.form_templates where id=current_setting('t74.d')::uuid))::text$q$);
+do $d$ begin perform extensions.x($q$select api.form_approve_publish(current_setting('t74.d')::uuid,(select revision from hse.form_templates where id=current_setting('t74.d')::uuid))::text$q$); end $d$;
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select set_config('t74.e',api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"F","ar":"س"}','Safety',extensions.d62_1())::text,true);
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
