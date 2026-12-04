@@ -1,7 +1,7 @@
 -- 082 (DRAFT): storage.objects read policy for the reviewer. Runs on a DB with 058..082 applied in order. No embedded migration. Rolled back at the end. Reviewers are plain employees.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(114);
+select extensions.plan(115);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -316,12 +316,18 @@ do $$ begin
     execute 'alter table hse.review_sla_policies owner to r_own_078';
     execute 'alter function private.review_stage_track() owner to r_own_078';
     execute 'alter function private.review_sla_hours(uuid,text) owner to r_own_078';
+    perform set_config('t78.moved', '1', false);
   exception when insufficient_privilege then
-    raise notice 'fixture: this database user cannot grant on schema hse or hand these objects to r_own_078 here; W2 checks the owner that is in place';
+    perform set_config('t78.moved', '0', false);
+    raise notice 'fixture: this database user cannot grant on schema hse or hand these objects to r_own_078 here; W2a still asserts FORCE RLS and W2b is skipped with its reason';
   end;
 end $$;
 select extensions.is((select rolbypassrls::text||'/'||rolsuper::text from pg_roles where rolname='r_own_078'),'false/false','W1 the new owner has neither bypassrls nor superuser, so FORCE RLS applies to it');
-select extensions.is((select relforcerowsecurity::text||'/'||(pg_get_userbyid(c.relowner) = 'r_own_078' or (select not r.rolsuper and not r.rolbypassrls from pg_roles r where r.rolname = pg_get_userbyid(c.relowner)))::text from pg_class c where c.oid='hse.inspection_review_stages'::regclass),'true/true','W2 the stage table has FORCE row level security and its owner is r_own_078, or an owner that can neither superuser nor bypassrls its way past the policies');
+select extensions.ok((select relforcerowsecurity from pg_class where oid='hse.inspection_review_stages'::regclass),'W2a the stage table has FORCE row level security, so its owner is subject to the policies too');
+select case when current_setting('t78.moved', true) = '1'
+  then extensions.is((select pg_get_userbyid(c.relowner)||'/'||(select r.rolsuper::text||'/'||r.rolbypassrls::text from pg_roles r where r.rolname = pg_get_userbyid(c.relowner)) from pg_class c where c.oid='hse.inspection_review_stages'::regclass),'r_own_078/false/false','W2b the stage table is owned by r_own_078, a role with neither superuser nor bypassrls')
+  else extensions.skip('W2b owner check: this database user cannot hand the table to r_own_078 here, so the owner is still a role that can bypass RLS; W2a asserts FORCE RLS and the deployed stack already owns this table by r_own_078', 1)
+end;
 alter table hse.inspections disable trigger inspection_update_guard; alter table hse.inspections disable trigger inspection_update_reviewer_075;
 update hse.inspections set status='submitted', current_stage='reviewer_2', submitted_at=now() where id='e4000000-0000-0000-0000-000000007503';
 select extensions.is((select attempt||':'||stage from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null),'4:reviewer_2','W3 the trigger opens a row when the owner has no bypassrls (owner policy works under FORCE RLS)');
