@@ -176,6 +176,11 @@ $workflow = Get-Content -Raw (Join-Path $root '.github/workflows/database.yml')
 foreach ($marker in @('check_database_contract.ps1','security_review_probes.ps1','security_catalog_checks.ps1','test_database_concurrency.ps1','verify_database_concurrency_failure_cleanup.ps1','supabase db reset --local','supabase test db --local','supabase db lint --local','supabase stop --no-backup')) {
   if ($workflow -notmatch [regex]::Escape($marker)) { throw "Database CI does not include required validation step: $marker" }
 }
+# The lint step must name the application schemas. Without --schema the CLI lints every user schema,
+# including the pgTAP functions in the extensions schema, which plpgsql_check reports as errors.
+if ($workflow -notmatch '(?m)^\s*run:\s*supabase db lint --local[^\r\n]*--schema\s+\S*\bapi\b') {
+  throw 'Database CI lint must pass --schema with the application schemas; without it the pgTAP functions in the extensions schema fail the step.'
+}
 $sequence = @('supabase db reset --local','supabase test db --local','security_review_probes.ps1','security_catalog_checks.ps1','test_database_concurrency.ps1','verify_database_concurrency_failure_cleanup.ps1','supabase test db --local','test_database_concurrency.ps1','supabase test db --local','supabase db lint --local')
 $lastIndex = -1
 foreach ($marker in $sequence) {

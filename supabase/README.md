@@ -14,7 +14,7 @@ supabase test db --local
 ./scripts/verify_database_concurrency_failure_cleanup.ps1
 ./scripts/security_review_probes.ps1
 ./scripts/security_catalog_checks.ps1
-supabase db lint --local --fail-on error
+supabase db lint --local --fail-on error --schema public,graphql_public,api,core,iam,hse,audit,private
 ```
 
 GitHub Actions performs static contract checks, an empty-database reset, pgTAP, security probes, catalog ACL verification, normal and injected-failure concurrency checks with cleanup, two more pgTAP runs without reset, lint, and stops the stack even if an earlier step fails. Never use `supabase db push` or link a hosted project for this task.
