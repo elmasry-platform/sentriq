@@ -304,17 +304,24 @@ select extensions.is((select count(*)::int from pg_trigger where tgrelid='hse.in
 reset role;
 create role r_own_078 nologin nosuperuser nobypassrls;
 grant r_own_078 to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so it must be a member of the new owner before a table can be handed to it
+-- The grants and the ownership moves are one fixture: both need this database user to control schema hse.
+-- Where it does not (the suite runs as a role that owns the application schemas but not this one), the fixture
+-- is skipped with a notice, and W2 below checks the ownership that is actually in place.
 do $$ begin
   begin
     execute 'grant usage on schema hse, private, iam, extensions to r_own_078';
     execute 'grant select on hse.inspections, hse.inspection_history to r_own_078';
     execute 'grant execute on function private.review_due_at(timestamptz,integer) to r_own_078';
+    execute 'alter table hse.inspection_review_stages owner to r_own_078';
+    execute 'alter table hse.review_sla_policies owner to r_own_078';
+    execute 'alter function private.review_stage_track() owner to r_own_078';
+    execute 'alter function private.review_sla_hours(uuid,text) owner to r_own_078';
   exception when insufficient_privilege then
-    raise notice 'fixture: this database user cannot grant to r_own_078 (the schema belongs to another role here); the ownership checks below do not need these grants';
+    raise notice 'fixture: this database user cannot grant on schema hse or hand these objects to r_own_078 here; W2 checks the owner that is in place';
   end;
-end $$; alter table hse.inspection_review_stages owner to r_own_078; alter table hse.review_sla_policies owner to r_own_078; alter function private.review_stage_track() owner to r_own_078; alter function private.review_sla_hours(uuid,text) owner to r_own_078;
+end $$;
 select extensions.is((select rolbypassrls::text||'/'||rolsuper::text from pg_roles where rolname='r_own_078'),'false/false','W1 the new owner has neither bypassrls nor superuser, so FORCE RLS applies to it');
-select extensions.is((select relforcerowsecurity::text||'/'||pg_get_userbyid(relowner) from pg_class where oid='hse.inspection_review_stages'::regclass),'true/r_own_078','W2 the stage table is forced and owned by that role');
+select extensions.is((select relforcerowsecurity::text||'/'||(pg_get_userbyid(c.relowner) = 'r_own_078' or (select not r.rolsuper and not r.rolbypassrls from pg_roles r where r.rolname = pg_get_userbyid(c.relowner)))::text from pg_class c where c.oid='hse.inspection_review_stages'::regclass),'true/true','W2 the stage table has FORCE row level security and its owner is r_own_078, or an owner that can neither superuser nor bypassrls its way past the policies');
 alter table hse.inspections disable trigger inspection_update_guard; alter table hse.inspections disable trigger inspection_update_reviewer_075;
 update hse.inspections set status='submitted', current_stage='reviewer_2', submitted_at=now() where id='e4000000-0000-0000-0000-000000007503';
 select extensions.is((select attempt||':'||stage from hse.inspection_review_stages where inspection_id='e4000000-0000-0000-0000-000000007503' and completed_at is null),'4:reviewer_2','W3 the trigger opens a row when the owner has no bypassrls (owner policy works under FORCE RLS)');
