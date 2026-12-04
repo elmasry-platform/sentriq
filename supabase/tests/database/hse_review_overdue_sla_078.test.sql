@@ -49,6 +49,8 @@ begin
   execute p into r; return 'ok:' || coalesce(r, '');
 exception when others then
   get stacked diagnostics v_h = pg_exception_hint;
+  -- The Supabase postgres image adds its own hint to a privilege error, naming the GRANT that would allow the statement. That text is the environment talking, not the rule under test, so it is dropped here. The SQLSTATE and the message are still compared exactly.
+  if v_h like 'Grant the required privileges%' then v_h := null; end if;
   return 'ERR/' || sqlstate || '/' || sqlerrm || case when v_h is not null then '/H:' || v_h else '' end;
 end $f$;
 create function extensions.sy(p_ops text) returns text language plpgsql as $f$
@@ -299,7 +301,9 @@ select extensions.is((select (select md5(string_agg(concat_ws('|',r.role_key,r.l
 select extensions.is((select count(*)::int from information_schema.columns where table_schema in ('hse','core','iam') and column_name in ('timezone','tz','time_zone') and table_name <> 'inspection_schedules'),0,'S51 no site or company table stores a timezone (only inspection_schedules): an ad-hoc inspection due time has no site zone to use; a new column will fail this test');
 select extensions.is((select count(*)::int from pg_trigger where tgrelid='hse.inspections'::regclass and tgname='inspection_review_stage_track_078' and not tgisinternal),1,'S52 the stage trigger is a separate trigger on hse.inspections');
 reset role;
-create role r_own_078 nologin nosuperuser nobypassrls; grant usage on schema hse, private, iam, extensions to r_own_078; grant select on hse.inspections, hse.inspection_history to r_own_078; grant execute on function private.review_due_at(timestamptz,integer) to r_own_078; alter table hse.inspection_review_stages owner to r_own_078; alter table hse.review_sla_policies owner to r_own_078; alter function private.review_stage_track() owner to r_own_078; alter function private.review_sla_hours(uuid,text) owner to r_own_078;
+create role r_own_078 nologin nosuperuser nobypassrls;
+grant r_own_078 to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so it must be a member of the new owner before a table can be handed to it
+grant usage on schema hse, private, iam, extensions to r_own_078; grant select on hse.inspections, hse.inspection_history to r_own_078; grant execute on function private.review_due_at(timestamptz,integer) to r_own_078; alter table hse.inspection_review_stages owner to r_own_078; alter table hse.review_sla_policies owner to r_own_078; alter function private.review_stage_track() owner to r_own_078; alter function private.review_sla_hours(uuid,text) owner to r_own_078;
 select extensions.is((select rolbypassrls::text||'/'||rolsuper::text from pg_roles where rolname='r_own_078'),'false/false','W1 the new owner has neither bypassrls nor superuser, so FORCE RLS applies to it');
 select extensions.is((select relforcerowsecurity::text||'/'||pg_get_userbyid(relowner) from pg_class where oid='hse.inspection_review_stages'::regclass),'true/r_own_078','W2 the stage table is forced and owned by that role');
 alter table hse.inspections disable trigger inspection_update_guard; alter table hse.inspections disable trigger inspection_update_reviewer_075;

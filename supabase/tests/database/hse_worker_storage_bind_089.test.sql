@@ -3,6 +3,7 @@ begin;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to authenticated, anon; -- test fixture only (the local stub has no grant; real Supabase has); rows are filtered by row level security (rolled back)
+select set_config('storage.allow_delete_query','true',true); -- test fixture only (rolled back): the Supabase storage image bans every direct delete with a statement level trigger, even when row level security would delete no row. These tests check the row level security rule, so the flag the Storage API sets lets the delete reach it.
 create function public.zz_rows(q text) returns int language plpgsql as $f$ declare n int; begin execute q; get diagnostics n = row_count; return n; end $f$; -- test helper (rolled back)
 grant execute on function public.zz_rows(text) to authenticated;
 select extensions.plan(32);
