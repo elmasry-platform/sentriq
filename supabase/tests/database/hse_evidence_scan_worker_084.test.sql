@@ -156,7 +156,9 @@ select extensions.is((select i.indisunique::text from pg_index i join pg_class c
 set local session_replication_role = replica;
 select extensions.throws_ok($$insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,status,uploaded_by) select gen_random_uuid(),'9b000000-0000-0000-0000-00000000000b',site_id,linked_record_type,linked_record_id,storage_key,'dup.png','image/png',10,'pending',uploaded_by from hse.evidence_files where id=current_setting('t.f1')::uuid$$,'23505','duplicate key value violates unique constraint "evidence_files_storage_key_uidx"','T6 the same storage_key under another tenant is refused (triggers and FKs off, so only the index speaks)');
 set local session_replication_role = origin;
-create role zz_other_role nologin bypassrls; grant usage on schema extensions to zz_other_role; grant execute on all functions in schema extensions to zz_other_role; grant usage on schema hse to zz_other_role; grant select, update on hse.evidence_files to zz_other_role;
+create role zz_other_role nologin bypassrls;
+grant zz_other_role to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so the role has to be granted to it before SET ROLE can assume it
+grant usage on schema extensions to zz_other_role; grant execute on all functions in schema extensions to zz_other_role; grant usage on schema hse to zz_other_role; grant select, update on hse.evidence_files to zz_other_role;
 set local role zz_other_role;
 select extensions.throws_ok($$update hse.evidence_files set status='confirmed' where id=current_setting('t.f8')::uuid$$,'42501','evidence_confirm_only_through_the_rpc','T7 any other role (here a made-up one) is refused: the guard is an allow-list, not a list of role names');
 reset role;
