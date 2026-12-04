@@ -19,7 +19,7 @@ The local stack was reset from an empty database and applied all four migrations
 
 ## Remediation follow-up
 
-The follow-up branch `codex/foundation-security-remediation` starts at the verified audit commit `31368375fa4c4fcafd9f5a6d2078b2dc79ced854`. Its forward migration `202611200002_foundation_security_remediation.sql` closes F-01 and F-02, hardens default function privileges for the `postgres` migration role, and adds the membership status RPC. The original findings and baseline evidence above remain unchanged as historical review evidence.
+The follow-up branch `codex/foundation-security-remediation` starts at the verified audit commit `31368375fa4c4fcafd9f5a6d2078b2dc79ced854`. Its forward migration `20261122174229_202611200002_foundation_security_remediation.sql` closes F-01 and F-02, hardens default function privileges for the `postgres` migration role, and adds the membership status RPC. The original findings and baseline evidence above remain unchanged as historical review evidence.
 
 On a fresh local reset, all five migrations applied. The 242-assertion pgTAP suite passed three times in sequence, with two concurrency runs between them. The security probes, SECURITY DEFINER catalog checks, static contract checks, and `supabase db lint --local --fail-on error` passed. The concurrency harness used actual `service_role` SQL sessions and removed each exact run's fixtures and audit records in `finally`; both post-cleanup checks returned zero. The injected post-setup failure also returned nonzero after `finally` verified cleanup. pgTAP uses actual `anon`, `authenticated`, and `service_role` SQL roles for its security tests. Its outer test transaction temporarily grants `service_role` read access to `core`, `iam`, and `audit` tables only so it can inspect RPC effects; those grants roll back with the test. `postgres` is used for fixtures and catalog verification, not as a substitute for the tested roles.
 
@@ -76,7 +76,7 @@ Supabase dependencies are `auth.users` and `auth.uid()`/`auth.role()` claims, `s
 ### F-01 — Authenticated company managers can activate memberships without invite acceptance
 
 **Severity:** Medium — confirmed
-**Affected objects:** `iam.memberships`; policies `membership_insert` and `membership_update` in `supabase/migrations/202611190002_commercial_entitlements_rbac.sql`; service-only `api.create_invitation` and `api.accept_invitation` in `supabase/migrations/202611200001_database_stabilization.sql`.
+**Affected objects:** `iam.memberships`; policies `membership_insert` and `membership_update` in `supabase/migrations/20261122174223_202611190002_commercial_entitlements_rbac.sql`; service-only `api.create_invitation` and `api.accept_invitation` in `supabase/migrations/20261122174227_202611200001_database_stabilization.sql`.
 
 **Evidence:** `scripts/security_review_probes.ps1` runs actual DML with `SET ROLE authenticated` as an active Company Superadmin. It confirms `DIRECT_MEMBERSHIP_INSERT=active`, `DIRECT_INVITATION_BYPASS_ACTIVATION=active`, then switches the test JWT subject to the uninvited identity and confirms `UNINVITED_USER_TENANT_ACCESS=1`. The transaction rolls back. `membership_insert` permits a company manager to insert `company_admin` or `employee` rows with `status='active'`; `membership_update` permits status changes for any membership in that tenant. In contrast, `api.accept_invitation` verifies a confirmed Auth email against a hashed, unexpired, unrevoked token, locks the invitation for one-use acceptance, and emits an acceptance audit event.
 
@@ -89,7 +89,7 @@ Supabase dependencies are `auth.users` and `auth.uid()`/`auth.role()` claims, `s
 ### F-02 — Membership-scoped module grants are accepted but never authorize a module
 
 **Severity:** Low — confirmed behavior mismatch
-**Affected objects:** `api.issue_entitlement_grant` and `private.has_module_entitlement` in `supabase/migrations/202611200001_database_stabilization.sql`.
+**Affected objects:** `api.issue_entitlement_grant` and `private.has_module_entitlement` in `supabase/migrations/20261122174227_202611200001_database_stabilization.sql`.
 
 The grant RPC accepts `p_membership_id` for a module grant and validates that the membership belongs to the tenant. The final module evaluator only counts module grants where `g.membership_id IS NULL`, and its signature has no membership argument. The isolated probe has a platform Owner issue a member-scoped HSE module grant through the authenticated API; the RPC accepts it while `api.list_my_entitlements` reports the HSE module as not entitled for the target Superadmin. A membership-scoped HSE module grant therefore has no effect for that member. This does not leak access to other members; it can silently fail to grant the requested access.
 
@@ -132,7 +132,7 @@ The catalog has no `pg_default_acl` entry for the application schemas. PostgreSQ
 
 **Recommended remediation:** Set default function privileges for the migration owner in `api` and `private` to revoke EXECUTE from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then grant the intended role per endpoint. Add a catalog assertion in CI for every SECURITY DEFINER function and its exact role ACL.
 
-**Remediation status:** Implemented for the local `postgres` migration owner by `202611200002_foundation_security_remediation.sql`. The default EXECUTE grant to the built-in PUBLIC role is revoked globally; in `api` and `private`, defaults are revoked from PUBLIC and Supabase API roles. The catalog check creates definer probes in both application schemas and confirms none of those roles can execute them without an explicit grant. It verifies the exact allowed ACL set for all current definers. A hosted deployment must still confirm that its actual migration/object owner matches `postgres` or apply equivalent default privileges for that owner.
+**Remediation status:** Implemented for the local `postgres` migration owner by `20261122174229_202611200002_foundation_security_remediation.sql`. The default EXECUTE grant to the built-in PUBLIC role is revoked globally; in `api` and `private`, defaults are revoked from PUBLIC and Supabase API roles. The catalog check creates definer probes in both application schemas and confirms none of those roles can execute them without an explicit grant. It verifies the exact allowed ACL set for all current definers. A hosted deployment must still confirm that its actual migration/object owner matches `postgres` or apply equivalent default privileges for that owner.
 
 ## Architecture and control review
 

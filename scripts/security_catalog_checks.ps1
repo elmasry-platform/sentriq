@@ -82,8 +82,38 @@ declare
     'private.is_platform_operator()',
     'private.is_platform_owner()',
     'private.phase1_membership(uuid)',
-    'private.phase1_permission_allowed(uuid, text, uuid, uuid, boolean, text, uuid)'
-  ];
+    'private.phase1_permission_allowed(uuid, text, uuid, uuid, boolean, text, uuid)',
+    'api.can_list_inspections(uuid, uuid)',
+    'api.evidence_confirm(uuid, uuid, text)',
+    'api.evidence_create_intent(uuid, text, uuid, text, text, bigint, text, uuid, uuid)',
+    'api.evidence_discard(uuid, uuid)',
+    'api.evidence_get_download(uuid, uuid)',
+    'api.evidence_get_pending(uuid, uuid)',
+    'api.evidence_get_status(uuid, uuid)',
+    'api.evidence_usage(uuid, text, uuid, uuid)',
+    'api.inspection_reassign(uuid, integer, uuid)',
+    'api.inspection_review_decide(uuid, integer, text, text, text[])',
+    'api.is_assigned_only_inspection_reader(uuid)',
+    'api.review_sla_effective(uuid)',
+    'api.review_sla_policy_set(uuid, text, integer)',
+    'api.schedule_cancel(uuid, integer, text)',
+    'api.schedule_create(uuid, uuid, uuid, text, text, integer, date, date, text, integer, uuid, uuid)',
+    'api.schedule_reassign(uuid, integer, uuid)',
+    'api.schedule_upgrade(uuid, integer)',
+    'private.assigned_inspection_ids(uuid, integer, timestamp with time zone, uuid)',
+    'private.evidence_review_visible(uuid, uuid, uuid, text, text, uuid)',
+    'private.form_reason_enough(text)',
+    'private.inspection_occurrence_cancelled(uuid, uuid)',
+    'private.inspection_plan_for(uuid, uuid)',
+    'private.is_evidence_worker()',
+    'private.review_sla_member(uuid)',
+    'private.sync_apply_findings(uuid, uuid, jsonb, jsonb, text[], jsonb)',
+    'private.sync_finding_questions(uuid, uuid)',
+    'private.sync_log(uuid, uuid, text, uuid, text, jsonb, timestamp with time zone, integer)',
+    'private.sync_save_evaluation(uuid, uuid, integer, jsonb, text[], jsonb)',
+    'private.template_title(uuid, uuid)',
+    'private.worker_may_delete_object(text, text)',
+    'private.worker_may_move_object(text)'];
   v_expected_service text[] := array[
     'api.accept_invitation(text, uuid)',
     'api.create_invitation(uuid, text, text, uuid, interval)',
@@ -93,8 +123,9 @@ declare
     'api.set_membership_status(uuid, uuid, text, uuid, text)',
     'private.people_scope_allowed(uuid, uuid, uuid, uuid)',
     'private.phase1_membership(uuid)',
-    'private.phase1_permission_allowed(uuid, text, uuid, uuid, boolean, text, uuid)'
-  ];
+    'private.phase1_permission_allowed(uuid, text, uuid, uuid, boolean, text, uuid)',
+    'api.schedule_generate_run(uuid)',
+    'private.schedule_generate(date, uuid)'];
   -- The only SECURITY DEFINER routine anon may run is the anonymous invitation preview; the Auth hook runs as
   -- supabase_auth_admin (present on the local and hosted Supabase stack).
   v_expected_anon text[] := array['api.preview_invitation(text)'];
@@ -176,7 +207,10 @@ begin
         or (pg_catalog.pg_get_userbyid(a.grantee)='anon' and p.proname<>'preview_invitation')
         or (a.grantee not in (p.proowner,v_authenticated_oid,v_service_oid)
             and not (pg_catalog.pg_get_userbyid(a.grantee)='anon' and p.proname='preview_invitation')
-            and not (pg_catalog.pg_get_userbyid(a.grantee)='supabase_auth_admin' and p.proname='before_user_created_hook')))
+            and not (pg_catalog.pg_get_userbyid(a.grantee)='supabase_auth_admin' and p.proname='before_user_created_hook')
+            and not (pg_catalog.pg_get_userbyid(a.grantee)='sentriq_evidence_worker'
+                     and p.proname in ('evidence_worker_cleanup','evidence_worker_cleanup_done','evidence_worker_pending_scans',
+                                       'evidence_worker_quarantine','evidence_worker_quarantine_done','evidence_worker_report_scan'))))
   ) then
     raise exception 'SECURITY DEFINER ACL contains PUBLIC, anon (other than the invitation preview), or an unapproved grantee';
   end if;
@@ -235,7 +269,7 @@ $captured = $sql | & docker exec -i $container psql -X -qAt -v ON_ERROR_STOP=1 -
 $exitCode = $LASTEXITCODE
 $output = $captured -join "`n"
 if ($exitCode -ne 0) {
-  $safeError = $output.Replace([string][char]13, '').Replace([string][char]10, '%0A')
+  $safeError = $output.Replace("`r", '').Replace("`n", '%0A')
   Write-Output "::error title=Security catalog SQL failure::$safeError"
   throw "Security catalog checks failed: $output"
 }

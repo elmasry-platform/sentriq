@@ -25,7 +25,7 @@ The eight existing implementation, stabilization, security-review, and schema-au
 
 ## Migration and recovery
 
-Added forward-only migration `supabase/migrations/202611200002_foundation_security_remediation.sql`. It revokes direct membership writes, installs the narrow lifecycle RPC, validates historical module-grant scope without changing rows, adds the module-scope constraint, hardens function defaults, and replaces the entitlement grant RPC with explicit module-scope validation.
+Added forward-only migration `supabase/migrations/20261122174229_202611200002_foundation_security_remediation.sql`. It revokes direct membership writes, installs the narrow lifecycle RPC, validates historical module-grant scope without changing rows, adds the module-scope constraint, hardens function defaults, and replaces the entitlement grant RPC with explicit module-scope validation.
 
 The migration is transactional. If existing data contains membership-scoped module grants, its preflight raises an error listing the grant IDs and rolls back the entire migration. Review and resolve those rows through an explicitly approved business decision before retrying. No automatic rollback migration is provided: recover by applying a reviewed forward migration or restore the pre-migration database backup. The migration has only been exercised on the disposable local Supabase stack; hosted migration owner and data checks are still required before deployment.
 
@@ -78,7 +78,7 @@ Local concurrency run markers from the accepted sequence: `sentriq-f03-c5e5b4aff
 - `scripts/test_database_concurrency.ps1`
 - `scripts/verify_database_concurrency_failure_cleanup.ps1`
 - `supabase/README.md`
-- `supabase/migrations/202611200002_foundation_security_remediation.sql`
+- `supabase/migrations/20261122174229_202611200002_foundation_security_remediation.sql`
 - `supabase/tests/database/entitlements_rbac.test.sql`
 
 ## CI and pull request

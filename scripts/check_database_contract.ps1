@@ -2,22 +2,22 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $migrations = Get-ChildItem (Join-Path $root 'supabase/migrations') -Filter '*.sql' | Sort-Object Name
 $sql = (($migrations | ForEach-Object { Get-Content -Raw $_.FullName }) -join "`n").ToLowerInvariant()
-$forwardMigrations = @($migrations | Where-Object { $_.Name -ne '202611190001_sentriq_hse.sql' })
+$forwardMigrations = @($migrations | Where-Object { $_.Name -ne '20261122174208_202611190001_sentriq_hse.sql' })
 $forwardSql = (($forwardMigrations | ForEach-Object { Get-Content -Raw $_.FullName }) -join "`n").ToLowerInvariant()
-$remediationMigration = Join-Path $root 'supabase/migrations/202611200002_foundation_security_remediation.sql'
+$remediationMigration = Join-Path $root 'supabase/migrations/20261122174229_202611200002_foundation_security_remediation.sql'
 $remediationSql = (Get-Content -Raw $remediationMigration).ToLowerInvariant()
-$phase1SecurityMigration = Join-Path $root 'supabase/migrations/202611230001_phase1_permission_and_tenant_guards.sql'
+$phase1SecurityMigration = Join-Path $root 'supabase/migrations/20261122174243_202611230001_phase1_permission_and_tenant_guards.sql'
 $phase1SecuritySql = (Get-Content -Raw $phase1SecurityMigration).ToLowerInvariant()
-$legacyAuthorizationMigration = Join-Path $root 'supabase/migrations/202611240001_legacy_hse_authorization_refactor.sql'
+$legacyAuthorizationMigration = Join-Path $root 'supabase/migrations/20261122174252_202611240001_legacy_hse_authorization_refactor.sql'
 $legacyAuthorizationSql = (Get-Content -Raw $legacyAuthorizationMigration).ToLowerInvariant()
 $permissionCompletionMigrations = @(
-  '202611240002_phase1_permission_completion.sql',
-  '202611240003_phase1_profile_version_cursor.sql',
-  '202611240004_phase1_permission_policy_acl.sql',
-  '202611240005_phase1_profile_target_alias.sql',
-  '202611240006_phase1_profile_version_query_alias.sql',
-  '202611240007_phase1_rls_initplan_optimization.sql',
-  '202611240008_phase1_member_permission_rls_initplan.sql'
+  '20261122174708_202611240002_phase1_permission_completion.sql',
+  '20261122175343_202611240003_phase1_profile_version_cursor.sql',
+  '20261122175517_202611240004_phase1_permission_policy_acl.sql',
+  '20261122175953_202611240005_phase1_profile_target_alias.sql',
+  '20261122180052_202611240006_phase1_profile_version_query_alias.sql',
+  '20261122180751_phase1_rls_initplan_optimization.sql',
+  '20261122181041_phase1_member_permission_rls_initplan.sql'
 )
 $permissionCompletionSql = (($permissionCompletionMigrations | ForEach-Object {
   Get-Content -Raw (Join-Path $root "supabase/migrations/$_")
@@ -144,9 +144,12 @@ if ($configToml -notmatch '(?is)\[auth\.hook\.before_user_created\]\s*enabled\s*
   throw 'supabase/config.toml must wire the before-user-created hook to private.before_user_created_hook.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $root 'scripts/signup_gate_canary.sh'))) { throw 'The signup gate canary script is missing.' }
-$expectedLatestMigration = '202611250056_evidence_bucket_limits.sql'
-if ($migrations[-1].Name -ne $expectedLatestMigration) {
-  throw 'The forward remediation migration is not the latest migration timestamp.'
+# The latest migration is computed from the folder (highest version prefix compared as text, the way the Supabase CLI keeps versions as strings), not a fixed name. It must be the last file by name, and no version may repeat. Versions have 12 or 14 digits, so a numeric compare would give a wrong order.
+$versions = @($migrations | ForEach-Object { ($_.Name -split '_')[0] })
+if (@($versions | Select-Object -Unique).Count -ne $versions.Count) { throw 'Two migration files share the same version prefix.' }
+$latestByVersion = ($migrations | Sort-Object { ($_.Name -split '_')[0] } | Select-Object -Last 1).Name
+if ($migrations[-1].Name -ne $latestByVersion) {
+  throw "The last migration by file name ($($migrations[-1].Name)) is not the latest by version ($latestByVersion)."
 }
 $concurrencyHarness = Join-Path $root 'scripts/test_database_concurrency.ps1'
 if (-not (Test-Path -LiteralPath $concurrencyHarness)) { throw 'The separate database concurrency harness is missing.' }
@@ -172,6 +175,16 @@ foreach ($marker in @('v_expected_authenticated','v_expected_service','search_pa
 $workflow = Get-Content -Raw (Join-Path $root '.github/workflows/database.yml')
 foreach ($marker in @('check_database_contract.ps1','security_review_probes.ps1','security_catalog_checks.ps1','test_database_concurrency.ps1','verify_database_concurrency_failure_cleanup.ps1','supabase db reset --local','supabase test db --local','supabase db lint --local','supabase stop --no-backup')) {
   if ($workflow -notmatch [regex]::Escape($marker)) { throw "Database CI does not include required validation step: $marker" }
+}
+# The Supabase CLI must be pinned to an exact version. `latest` lets the lint scope and the stack
+# behavior change under the branch without any change to this repository.
+if ($workflow -notmatch '(?m)^\s*version:\s*\d+\.\d+\.\d+\s*$') {
+  throw 'Database CI must pin the Supabase CLI to an exact version instead of latest.'
+}
+# The lint step must name the application schemas. Without --schema the CLI lints every user schema,
+# including the pgTAP functions in the extensions schema, which plpgsql_check reports as errors.
+if ($workflow -notmatch '(?m)^\s*run:\s*supabase db lint --local[^\r\n]*--schema\s+\S*\bapi\b') {
+  throw 'Database CI lint must pass --schema with the application schemas; without it the pgTAP functions in the extensions schema fail the step.'
 }
 $sequence = @('supabase db reset --local','supabase test db --local','security_review_probes.ps1','security_catalog_checks.ps1','test_database_concurrency.ps1','verify_database_concurrency_failure_cleanup.ps1','supabase test db --local','test_database_concurrency.ps1','supabase test db --local','supabase db lint --local')
 $lastIndex = -1
@@ -242,6 +255,201 @@ foreach ($pair in $pairs056) {
   if ($blocks056.Count -lt 1) { throw "No embedded 056 $($pair.Name) block found in evidence_bucket_limits_056.test.sql." }
   foreach ($blk in $blocks056) {
     if ($blk.Groups[1].Value -ne $want056) { throw "DRIFT: an embedded 056 $($pair.Name) copy in evidence_bucket_limits_056.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 057 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t057 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/platform_operator_aal2_057.test.sql')) -replace "`r`n", "`n")
+$pairs057 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250057_platform_operator_aal2.sql'; Begin = '-- BEGIN EMBEDDED 057'; End = '-- END EMBEDDED 057' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250057_platform_operator_aal2.rollback.sql'; Begin = '-- BEGIN EMBEDDED 057 ROLLBACK'; End = '-- END EMBEDDED 057 ROLLBACK' }
+)
+foreach ($pair in $pairs057) {
+  $want057 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx057 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks057 = [regex]::Matches($t057, $rx057)
+  if ($blocks057.Count -lt 1) { throw "No embedded 057 $($pair.Name) block found in platform_operator_aal2_057.test.sql." }
+  foreach ($blk in $blocks057) {
+    if ($blk.Groups[1].Value -ne $want057) { throw "DRIFT: an embedded 057 $($pair.Name) copy in platform_operator_aal2_057.test.sql differs from $($pair.File)." }
+  }
+}
+
+# Drift guard for the 058 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t058 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_form_template_lifecycle_058.test.sql')) -replace "`r`n", "`n")
+$pairs058 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250058_hse_form_template_lifecycle.sql'; Begin = '-- BEGIN EMBEDDED 058'; End = '-- END EMBEDDED 058' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250058_hse_form_template_lifecycle.rollback.sql'; Begin = '-- BEGIN EMBEDDED 058 ROLLBACK'; End = '-- END EMBEDDED 058 ROLLBACK' }
+)
+foreach ($pair in $pairs058) {
+  $want058 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx058 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks058 = [regex]::Matches($t058, $rx058)
+  if ($blocks058.Count -lt 1) { throw "No embedded 058 $($pair.Name) block found in hse_form_template_lifecycle_058.test.sql." }
+  foreach ($blk in $blocks058) {
+    if ($blk.Groups[1].Value -ne $want058) { throw "DRIFT: an embedded 058 $($pair.Name) copy in hse_form_template_lifecycle_058.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 059 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t059 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_form_permission_keys_059.test.sql')) -replace "`r`n", "`n")
+$pairs059 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250059_hse_form_permission_keys.sql'; Begin = '-- BEGIN EMBEDDED 059'; End = '-- END EMBEDDED 059' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250059_hse_form_permission_keys.rollback.sql'; Begin = '-- BEGIN EMBEDDED 059 ROLLBACK'; End = '-- END EMBEDDED 059 ROLLBACK' }
+)
+foreach ($pair in $pairs059) {
+  $want059 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx059 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks059 = [regex]::Matches($t059, $rx059)
+  if ($blocks059.Count -lt 1) { throw "No embedded 059 $($pair.Name) block found in hse_form_permission_keys_059.test.sql." }
+  foreach ($blk in $blocks059) {
+    if ($blk.Groups[1].Value -ne $want059) { throw "DRIFT: an embedded 059 $($pair.Name) copy in hse_form_permission_keys_059.test.sql differs from $($pair.File)." }
+  }
+}
+
+# Drift guard for the 060 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t060 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_form_reason_rules_060.test.sql')) -replace "`r`n", "`n")
+$pairs060 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250060_hse_form_reason_rules.sql'; Begin = '-- BEGIN EMBEDDED 060'; End = '-- END EMBEDDED 060' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250060_hse_form_reason_rules.rollback.sql'; Begin = '-- BEGIN EMBEDDED 060 ROLLBACK'; End = '-- END EMBEDDED 060 ROLLBACK' }
+)
+foreach ($pair in $pairs060) {
+  $want060 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx060 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks060 = [regex]::Matches($t060, $rx060)
+  if ($blocks060.Count -lt 1) { throw "No embedded 060 $($pair.Name) block found in hse_form_reason_rules_060.test.sql." }
+  foreach ($blk in $blocks060) {
+    if ($blk.Groups[1].Value -ne $want060) { throw "DRIFT: an embedded 060 $($pair.Name) copy in hse_form_reason_rules_060.test.sql differs from $($pair.File)." }
+  }
+}
+
+# Drift guard for the 061 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t061 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_inspection_sync_061.test.sql')) -replace "`r`n", "`n")
+$pairs061 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250061_hse_inspection_sync.sql'; Begin = '-- BEGIN EMBEDDED 061'; End = '-- END EMBEDDED 061' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250061_hse_inspection_sync.rollback.sql'; Begin = '-- BEGIN EMBEDDED 061 ROLLBACK'; End = '-- END EMBEDDED 061 ROLLBACK' }
+)
+foreach ($pair in $pairs061) {
+  $want061 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx061 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks061 = [regex]::Matches($t061, $rx061)
+  if ($blocks061.Count -lt 1) { throw "No embedded 061 $($pair.Name) block found in hse_inspection_sync_061.test.sql." }
+  foreach ($blk in $blocks061) {
+    if ($blk.Groups[1].Value -ne $want061) { throw "DRIFT: an embedded 061 $($pair.Name) copy in hse_inspection_sync_061.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 062 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t062 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_review_chain_062.test.sql')) -replace "`r`n", "`n")
+$pairs062 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250062_hse_review_chain.sql'; Begin = '-- BEGIN EMBEDDED 062'; End = '-- END EMBEDDED 062' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250062_hse_review_chain.rollback.sql'; Begin = '-- BEGIN EMBEDDED 062 ROLLBACK'; End = '-- END EMBEDDED 062 ROLLBACK' }
+)
+foreach ($pair in $pairs062) {
+  $want062 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx062 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks062 = [regex]::Matches($t062, $rx062)
+  if ($blocks062.Count -lt 1) { throw "No embedded 062 $($pair.Name) block found in hse_review_chain_062.test.sql." }
+  foreach ($blk in $blocks062) {
+    if ($blk.Groups[1].Value -ne $want062) { throw "DRIFT: an embedded 062 $($pair.Name) copy in hse_review_chain_062.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 064 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t064 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_form_rpc_fixups_064.test.sql')) -replace "`r`n", "`n")
+$pairs064 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250064_hse_form_rpc_fixups.sql'; Begin = '-- BEGIN EMBEDDED 064'; End = '-- END EMBEDDED 064' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250064_hse_form_rpc_fixups.rollback.sql'; Begin = '-- BEGIN EMBEDDED 064 ROLLBACK'; End = '-- END EMBEDDED 064 ROLLBACK' }
+)
+foreach ($pair in $pairs064) {
+  $want064 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx064 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks064 = [regex]::Matches($t064, $rx064)
+  if ($blocks064.Count -lt 1) { throw "No embedded 064 $($pair.Name) block found in hse_form_rpc_fixups_064.test.sql." }
+  foreach ($blk in $blocks064) {
+    if ($blk.Groups[1].Value -ne $want064) { throw "DRIFT: an embedded 064 $($pair.Name) copy in hse_form_rpc_fixups_064.test.sql differs from $($pair.File)." }
+  }
+}
+Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
+
+# Drift guard for the 067 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t067 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_sync_findings_067.test.sql')) -replace "`r`n", "`n")
+$pairs067 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250067_hse_sync_findings.sql'; Begin = '-- BEGIN EMBEDDED 067'; End = '-- END EMBEDDED 067' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250067_hse_sync_findings.rollback.sql'; Begin = '-- BEGIN EMBEDDED 067 ROLLBACK'; End = '-- END EMBEDDED 067 ROLLBACK' }
+)
+foreach ($pair in $pairs067) {
+  $want067 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx067 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks067 = [regex]::Matches($t067, $rx067)
+  if ($blocks067.Count -lt 1) { throw "No embedded 067 $($pair.Name) block found in hse_sync_findings_067.test.sql." }
+  foreach ($blk in $blocks067) {
+    if ($blk.Groups[1].Value -ne $want067) { throw "DRIFT: an embedded 067 $($pair.Name) copy in hse_sync_findings_067.test.sql differs from $($pair.File)." }
+  }
+}
+
+# Drift guard for the 068 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t068 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_evidence_intake_068.test.sql')) -replace "`r`n", "`n")
+$pairs068 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250068_hse_evidence_intake.sql'; Begin = '-- BEGIN EMBEDDED 068'; End = '-- END EMBEDDED 068' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250068_hse_evidence_intake.rollback.sql'; Begin = '-- BEGIN EMBEDDED 068 ROLLBACK'; End = '-- END EMBEDDED 068 ROLLBACK' }
+)
+foreach ($pair in $pairs068) {
+  $want068 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx068 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks068 = [regex]::Matches($t068, $rx068)
+  if ($blocks068.Count -lt 1) { throw "No embedded 068 $($pair.Name) block found in hse_evidence_intake_068.test.sql." }
+  foreach ($blk in $blocks068) {
+    if ($blk.Groups[1].Value -ne $want068) { throw "DRIFT: an embedded 068 $($pair.Name) copy in hse_evidence_intake_068.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 069 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t069 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_scheduling_069.test.sql')) -replace "`r`n", "`n")
+$pairs069 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250069_hse_scheduling.sql'; Begin = '-- BEGIN EMBEDDED 069'; End = '-- END EMBEDDED 069' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250069_hse_scheduling.rollback.sql'; Begin = '-- BEGIN EMBEDDED 069 ROLLBACK'; End = '-- END EMBEDDED 069 ROLLBACK' }
+)
+foreach ($pair in $pairs069) {
+  $want069 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx069 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks069 = [regex]::Matches($t069, $rx069)
+  if ($blocks069.Count -lt 1) { throw "No embedded 069 $($pair.Name) block found in hse_scheduling_069.test.sql." }
+  foreach ($blk in $blocks069) {
+    if ($blk.Groups[1].Value -ne $want069) { throw "DRIFT: an embedded 069 $($pair.Name) copy in hse_scheduling_069.test.sql differs from $($pair.File)." }
+  }
+}
+# 069 job entry point: api.schedule_generate_run must be revoked from public, anon and authenticated and granted to service_role only (same for private.schedule_generate).
+$m069 = Get-Content -Raw (Join-Path $root 'supabase/migrations/202611250069_hse_scheduling.sql')
+foreach ($fn in @('api\.schedule_generate_run\(uuid\)', 'private\.schedule_generate\(date,\s*uuid\)')) {
+  if ($m069 -notmatch ('(?is)revoke\s+all\s+on\s+function\s+' + $fn + '\s+from\s+public,\s*anon,\s*authenticated\s*;')) { throw "069: missing revoke from public, anon, authenticated for $fn." }
+  if ($m069 -notmatch ('(?is)grant\s+execute\s+on\s+function\s+' + $fn + '\s+to\s+service_role\s*;')) { throw "069: grant for $fn must be to service_role only." }
+  if ($m069 -match ('(?is)grant\s+[^;]*on\s+function\s+' + $fn + '\s+to\s+[^;]*\b(public|anon|authenticated)\b')) { throw "069: $fn must not be granted to public, anon or authenticated." }
+}
+# Drift guard for the 070 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
+$t070 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_review_views_070.test.sql')) -replace "`r`n", "`n")
+$pairs070 = @(
+  @{ Name = 'migration'; File = 'supabase/migrations/202611250070_hse_review_views.sql'; Begin = '-- BEGIN EMBEDDED 070'; End = '-- END EMBEDDED 070' },
+  @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250070_hse_review_views.rollback.sql'; Begin = '-- BEGIN EMBEDDED 070 ROLLBACK'; End = '-- END EMBEDDED 070 ROLLBACK' }
+)
+foreach ($pair in $pairs070) {
+  $want070 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx070 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks070 = [regex]::Matches($t070, $rx070)
+  if ($blocks070.Count -lt 1) { throw "No embedded 070 $($pair.Name) block found in hse_review_views_070.test.sql." }
+  foreach ($blk in $blocks070) {
+    if ($blk.Groups[1].Value -ne $want070) { throw "DRIFT: an embedded 070 $($pair.Name) copy in hse_review_views_070.test.sql differs from $($pair.File)." }
+  }
+}
+# Drift guard for the 094 and 095 copies embedded in the pgTAP test (same rule as scripts/check_094_095_embed.sh: migrations and rollbacks; line endings normalized for the Windows runner).
+$t0945 = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/hse_list_indexes_cost_094_095.test.sql')) -replace "`r`n", "`n")
+$pairs0945 = @(
+  @{ Name = '094 migration'; File = 'supabase/migrations/202611250094_hse_list_indexes.sql'; Begin = '-- BEGIN EMBEDDED 094'; End = '-- END EMBEDDED 094' },
+  @{ Name = '094 rollback'; File = 'supabase/rollbacks/202611250094_hse_list_indexes.rollback.sql'; Begin = '-- BEGIN EMBEDDED 094 ROLLBACK'; End = '-- END EMBEDDED 094 ROLLBACK' },
+  @{ Name = '095 migration'; File = 'supabase/migrations/202611250095_hse_inspections_list_index_cost.sql'; Begin = '-- BEGIN EMBEDDED 095'; End = '-- END EMBEDDED 095' },
+  @{ Name = '095 rollback'; File = 'supabase/rollbacks/202611250095_hse_inspections_list_index_cost.rollback.sql'; Begin = '-- BEGIN EMBEDDED 095 ROLLBACK'; End = '-- END EMBEDDED 095 ROLLBACK' }
+)
+foreach ($pair in $pairs0945) {
+  $want0945 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rx0945 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocks0945 = [regex]::Matches($t0945, $rx0945)
+  if ($blocks0945.Count -lt 1) { throw "No embedded $($pair.Name) block found in hse_list_indexes_cost_094_095.test.sql." }
+  foreach ($blk in $blocks0945) {
+    if ($blk.Groups[1].Value -ne $want0945) { throw "DRIFT: an embedded $($pair.Name) copy in hse_list_indexes_cost_094_095.test.sql differs from $($pair.File)." }
   }
 }
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."

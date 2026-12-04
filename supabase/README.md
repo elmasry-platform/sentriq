@@ -1,6 +1,6 @@
 # SENTRIQ database
 
-This repository contains the Supabase/PostgreSQL implementation. Migrations are forward-only except for the narrowly authorized syntax-only correction to migration 001 on this still-unmerged branch. Migration 001 establishes tenancy and HSE; `202611190002_commercial_entitlements_rbac.sql` adds normalized commercial entitlements and RBAC; `202611190003_security_remediation.sql` tightens scope and commercial security; `202611200001_database_stabilization.sql` adds subscription, grant, invitation, membership-reactivation, usage, and invoice lifecycle/concurrency corrections; `202611200002_foundation_security_remediation.sql` closes direct membership writes, enforces tenant-level modules, and hardens future function ACL defaults.
+This repository contains the Supabase/PostgreSQL implementation. Migrations are forward-only except for the narrowly authorized syntax-only correction to migration 001 on this still-unmerged branch. Migration 001 establishes tenancy and HSE; `20261122174223_202611190002_commercial_entitlements_rbac.sql` adds normalized commercial entitlements and RBAC; `20261122174225_202611190003_security_remediation.sql` tightens scope and commercial security; `20261122174227_202611200001_database_stabilization.sql` adds subscription, grant, invitation, membership-reactivation, usage, and invoice lifecycle/concurrency corrections; `20261122174229_202611200002_foundation_security_remediation.sql` closes direct membership writes, enforces tenant-level modules, and hardens future function ACL defaults.
 
 ## Local development
 
@@ -14,7 +14,7 @@ supabase test db --local
 ./scripts/verify_database_concurrency_failure_cleanup.ps1
 ./scripts/security_review_probes.ps1
 ./scripts/security_catalog_checks.ps1
-supabase db lint --local --fail-on error
+supabase db lint --local --fail-on error --schema public,graphql_public,api,core,iam,hse,audit,private
 ```
 
 GitHub Actions performs static contract checks, an empty-database reset, pgTAP, security probes, catalog ACL verification, normal and injected-failure concurrency checks with cleanup, two more pgTAP runs without reset, lint, and stops the stack even if an earlier step fails. Never use `supabase db push` or link a hosted project for this task.
@@ -56,7 +56,7 @@ The UI still reads mock/local data (`data/mock-data.json` and browser `localStor
 
 Core relational behavior (constraints, RLS, indexes, triggers, transaction locks, JSONB, and functions) uses PostgreSQL capabilities targeting PostgreSQL 15. Identity and JWT context (`auth.users`, `auth.uid()`, `auth.role()`), Supabase database roles (`anon`, `authenticated`, `service_role`), PostgREST schema exposure, managed extensions, and `storage.buckets`/`storage.objects` are Supabase-specific. A standalone Laravel/PostgreSQL deployment needs an explicit Auth/JWT adapter, equivalent database roles/grants and request context, compatible extensions, and a private object-storage integration; this schema is not a drop-in standalone Laravel package.
 
-Migration 001's existing `private.can_access_hse()` entitlement predicate was missing two closing parentheses, causing SQLSTATE `42601`. The authorized syntax-only repair is retained in the historical migration. Follow-up branch `codex/foundation-security-remediation` adds the forward-only migration `202611200002_foundation_security_remediation.sql`; its test sequence and CI run are recorded in repository-root `REMEDIATION_RESULTS.md`. No hosted/production database was accessed or modified.
+Migration 001's existing `private.can_access_hse()` entitlement predicate was missing two closing parentheses, causing SQLSTATE `42601`. The authorized syntax-only repair is retained in the historical migration. Follow-up branch `codex/foundation-security-remediation` adds the forward-only migration `20261122174229_202611200002_foundation_security_remediation.sql`; its test sequence and CI run are recorded in repository-root `REMEDIATION_RESULTS.md`. No hosted/production database was accessed or modified.
 
 ## Dynamic member permissions and individual entitlements (migration 040)
 

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: v3.4.0
+          version: 3.4.0
       - name: Print the pinned Supabase CLI version
         run: supabase --version
       - name: Start disposable local Supabase
@@ -54,7 +54,7 @@ jobs:
       - name: Run pgTAP a third time without resetting the database
         run: supabase test db --local
       - name: Lint the migrated local database
-        run: supabase db lint --local --fail-on error
+        run: supabase db lint --local --fail-on error --schema public,graphql_public,api,core,iam,hse,audit,private
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup

@@ -500,7 +500,7 @@ select extensions.is((select status from hse.inspections where id='60000000-0000
 reset role;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
 set local role authenticated;
-select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id,inspection_id,stage,decision,actor_membership_id,actor_user_id,revision) values('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','60000000-0000-0000-0000-000000000001','reviewer_2','approved','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1)$$,'40001',null,'stale review revision is rejected');
+select extensions.throws_ok($$insert into hse.inspection_reviews(tenant_id,inspection_id,stage,decision,actor_membership_id,actor_user_id,revision) values('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','60000000-0000-0000-0000-000000000001','reviewer_2','approved','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1)$$,'P0409','inspection_review_stale','stale review revision is rejected (non retryable code)');
 reset role;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000006',true);
 set local role authenticated;
