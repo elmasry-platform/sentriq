@@ -1,8 +1,8 @@
 -- 077 (DRAFT): un-retire to Published on the same version, with history. Runs on a DB with 058..077 applied in order (final stack + 077). No embedded migration. Rolled back at the end.
--- U28..U33 cover the 202612040001 in-place edit of a published template, which is why the second version in U25 is built through the draft path.
+-- U28..U33 cover the 202612040001 in-place edit of a published template, which is why the second version in U25 is built through the draft path. U34..U37 cover 202612040002: a template edited in place stays un-retirable.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(42);
+select extensions.plan(46);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -159,5 +159,14 @@ select extensions.is((select status||'/'||(title->>'en') from hse.form_templates
 select extensions.is((select count(*)::int||'/'||max(version) from hse.form_versions where template_id=current_setting('u77.p')::uuid),'2/2','U31 the in-place edit wrote version 2');
 select extensions.is((select (approved_at is null)::text||'/'||(published_by='e0000000-0000-0000-0000-000000000002')::text||'/'||(snapshot->'title'->>'en') from hse.form_versions where template_id=current_setting('u77.p')::uuid and version=2),'true/true/P2','U32 version 2 has no approval, names the editor as publisher and carries the new content');
 select extensions.is((extensions.x($q$select api.form_submit_for_approval(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'p second')::text$q$)),'ERR/23514/form_status_transition_not_allowed/H:','U33 submit for approval from published is refused: the edit already published');
+-- 202612040002: a template edited in place is still un-retirable, and a drifted one is still refused.
+select api.form_set_status(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'retired','p retire');
+select extensions.is((extensions.x($q$select api.form_set_status(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'published')::text$q$)),'ok:','U34 an in-place edited template un-retires');
+select extensions.is((select status||'/'||(select count(*) from hse.form_versions where template_id=current_setting('u77.p')::uuid) from hse.form_templates where id=current_setting('u77.p')::uuid),'published/2','U35 it is published with its two version rows');
+select api.form_set_status(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'retired','p retire 2');
+reset role; set local session_replication_role = replica; update hse.form_templates set definition = jsonb_set(definition,'{sections,0,title,en}','"Drifted"'::jsonb) where id=current_setting('u77.p')::uuid; set local session_replication_role = origin;
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((extensions.x($q$select api.form_set_status(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'published')::text$q$)),'ERR/23514/form_unretire_version_mismatch/H:','U36 an un-retire whose content drifted from the newest version is still refused');
+select extensions.is((select status from hse.form_templates where id=current_setting('u77.p')::uuid),'retired','U37 and it stays retired');
 select * from extensions.finish();
 rollback;
