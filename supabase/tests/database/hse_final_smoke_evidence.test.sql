@@ -3,6 +3,7 @@
 begin;
 select extensions.plan(69);
 grant usage on schema extensions to anon, authenticated, service_role;
+select set_config('storage.allow_delete_query','true',true); -- test fixture only (rolled back): the Supabase storage image bans every direct delete with a statement level trigger, even when row level security would delete no row. These tests check the row level security rule, so the flag the Storage API sets lets the delete reach it.
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
 insert into core.tenants(id,name,created_by) values ('e1000000-0000-0000-0000-00000000000a','M58','e0000000-0000-0000-0000-000000000001'),('e1000000-0000-0000-0000-00000000000b','M58 other','e0000000-0000-0000-0000-000000000001');
@@ -102,7 +103,8 @@ reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-0
 select extensions.is((extensions.x($q$select api.evidence_worker_report_scan('e1000000-0000-0000-0000-00000000000a',current_setting('ev.a')::uuid,'clean','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1000,'image/jpeg',current_setting('ev.oa')::uuid,'ea')::text$q$)),'ERR/42501/permission denied for function evidence_worker_report_scan/H:','S1 an authenticated user cannot report a scan');
 reset role; set local role anon;
 select extensions.is((extensions.x($q$select api.evidence_worker_report_scan('e1000000-0000-0000-0000-00000000000a',current_setting('ev.a')::uuid,'clean','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1000,'image/jpeg',current_setting('ev.oa')::uuid,'ea')::text$q$)),'ERR/42501/permission denied for function evidence_worker_report_scan/H:','S2 anon cannot report a scan');
-reset role; set local role sentriq_evidence_worker;
+reset role; grant sentriq_evidence_worker to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so the role has to be granted to it before SET ROLE can assume it.
+set local role sentriq_evidence_worker;
 select extensions.is((extensions.x($q$select api.evidence_worker_report_scan('e1000000-0000-0000-0000-00000000000a',current_setting('ev.a')::uuid,'maybe',null,null,null,null,null)::text$q$)),'ERR/22023/evidence_scan_state_invalid/H:','S3 bad scan state is refused');
 select extensions.is((extensions.x($q$select api.evidence_worker_report_scan('e1000000-0000-0000-0000-00000000000a',current_setting('ev.a')::uuid,'clean',null,1000,'image/jpeg',current_setting('ev.oa')::uuid,'ea')::text$q$)),'ERR/22023/evidence_hash_invalid/H:','S4 clean without hash is refused');
 select extensions.is((extensions.x($q$select api.evidence_worker_report_scan('e1000000-0000-0000-0000-00000000000a',current_setting('ev.a')::uuid,'clean','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1000,null,current_setting('ev.oa')::uuid,'ea')::text$q$)),'ERR/22023/evidence_detected_mime_invalid/H:','S5 clean without detected type is refused');

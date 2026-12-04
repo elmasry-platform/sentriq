@@ -117,9 +117,18 @@ insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,publishe
 insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id,status,current_stage,submitted_at) values('96000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','94000000-0000-0000-0000-0000000000a1','95000000-0000-0000-0000-0000000000a1','Ev insp','92000000-0000-0000-0000-000000000001','submitted','reviewer_1',now());
 insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by) values('97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','96000000-0000-0000-0000-0000000000a1','Ev finding','00000000-0000-0000-0000-0000000009c1');
 insert into storage.buckets(id,name,public) values ('sentriq-hse-evidence','sentriq-hse-evidence',false) on conflict do nothing;
-alter table storage.buckets add column if not exists file_size_limit bigint, add column if not exists allowed_mime_types text[];
+-- Local stub storage only: real Supabase storage already has these columns, and its tables are not owned by the database user the suite connects as, so each add is guarded by existence (the same pattern as the 085 test).
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema='storage' and table_name='buckets' and column_name='file_size_limit') then
+    execute 'alter table storage.buckets add column file_size_limit bigint'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema='storage' and table_name='buckets' and column_name='allowed_mime_types') then
+    execute 'alter table storage.buckets add column allowed_mime_types text[]'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema='storage' and table_name='objects' and column_name='metadata') then
+    execute 'alter table storage.objects add column metadata jsonb'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema='storage' and table_name='objects' and column_name='owner_id') then
+    execute 'alter table storage.objects add column owner_id text'; end if;
+end $$;
 update storage.buckets set file_size_limit=10485760, allowed_mime_types=array['image/jpeg','image/png','image/webp','application/pdf'] where id='sentriq-hse-evidence';
-alter table storage.objects add column if not exists metadata jsonb, add column if not exists owner_id text;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- undo 081 first (it depends on scan_state, status and superseded_by)
 -- Rollback of 082: drop the storage read policy for the reviewer (it uses the 081 helper).

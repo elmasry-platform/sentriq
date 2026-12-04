@@ -86,6 +86,7 @@ select extensions.is((select array(select p.proname::text from pg_proc p join pg
 select extensions.is((select bool_or(has_function_privilege(r,f,'execute'))::text from (values ('anon'),('authenticated'),('service_role')) a(r),(values ('api.evidence_worker_pending_scans(integer)'),('api.evidence_worker_report_scan(uuid,uuid,text,text,bigint,text,uuid,text)')) b(f)),'false','W8 anon, authenticated and service_role cannot execute the worker functions');
 select extensions.is((select array(select p.proname::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('private','hse','public') and has_function_privilege('sentriq_evidence_worker',p.oid,'execute') and p.proowner<>0 and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e'))),array[]::text[],'W9 the worker role can execute no function in private, hse or public that is not from an extension');
 grant usage on schema extensions to sentriq_evidence_worker; grant execute on all functions in schema extensions to sentriq_evidence_worker; -- test fixture only (rolled back); the W tests above ran before this
+grant sentriq_evidence_worker to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so the role has to be granted to it before SET ROLE can assume it.
 set local role sentriq_evidence_worker;
 select extensions.is((select jsonb_array_length(api.evidence_worker_pending_scans(100))),8,'P1 pending scans lists the 8 pending files that have an object (the 12 fillers have no object)');
 select extensions.is((select array(select jsonb_object_keys(api.evidence_worker_pending_scans(1)->0) order by 1)),array['createdAt','evidenceId','fileName','mimeType','objectEtag','objectId','sizeBytes','storageKey','tenantId'],'P2 the keys of one entry');
@@ -155,7 +156,9 @@ select extensions.is((select i.indisunique::text from pg_index i join pg_class c
 set local session_replication_role = replica;
 select extensions.throws_ok($$insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,status,uploaded_by) select gen_random_uuid(),'9b000000-0000-0000-0000-00000000000b',site_id,linked_record_type,linked_record_id,storage_key,'dup.png','image/png',10,'pending',uploaded_by from hse.evidence_files where id=current_setting('t.f1')::uuid$$,'23505','duplicate key value violates unique constraint "evidence_files_storage_key_uidx"','T6 the same storage_key under another tenant is refused (triggers and FKs off, so only the index speaks)');
 set local session_replication_role = origin;
-create role zz_other_role nologin bypassrls; grant usage on schema extensions to zz_other_role; grant execute on all functions in schema extensions to zz_other_role; grant usage on schema hse to zz_other_role; grant select, update on hse.evidence_files to zz_other_role;
+create role zz_other_role nologin bypassrls;
+grant zz_other_role to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so the role has to be granted to it before SET ROLE can assume it
+grant usage on schema extensions to zz_other_role; grant execute on all functions in schema extensions to zz_other_role; grant usage on schema hse to zz_other_role; grant select, update on hse.evidence_files to zz_other_role;
 set local role zz_other_role;
 select extensions.throws_ok($$update hse.evidence_files set status='confirmed' where id=current_setting('t.f8')::uuid$$,'42501','evidence_confirm_only_through_the_rpc','T7 any other role (here a made-up one) is refused: the guard is an allow-list, not a list of role names');
 reset role;

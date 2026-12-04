@@ -3,6 +3,7 @@
 begin;
 select extensions.plan(74);
 grant usage on schema extensions to anon, authenticated, service_role;
+select set_config('storage.allow_delete_query','true',true); -- test fixture only (rolled back): the Supabase storage image bans every direct delete with a statement level trigger, even when row level security would delete no row. These tests check the row level security rule, so the flag the Storage API sets lets the delete reach it.
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
 insert into core.tenants(id,name,created_by) values ('e1000000-0000-0000-0000-00000000000a','M58','e0000000-0000-0000-0000-000000000001'),('e1000000-0000-0000-0000-00000000000b','M58 other','e0000000-0000-0000-0000-000000000001');

@@ -13,6 +13,7 @@ do $$ begin
 end $$;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
+select set_config('storage.allow_delete_query','true',true); -- test fixture only (rolled back): the Supabase storage image bans every direct delete with a statement level trigger, even when row level security would delete no row. These tests check the row level security rule, so the flag the Storage API sets lets the delete reach it.
 select extensions.plan(70);
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009c1','authenticated','authenticated','ev-owner@example.test','',now(),'{}','{}',now(),now()),
@@ -79,6 +80,7 @@ update hse.evidence_files set created_at=now()-interval '10 days', last_upload_a
 update hse.evidence_files set created_at=now()-interval '10 days', last_upload_activity_at=now()-interval '10 days', rejected_at=case when status='rejected' then now()-interval '10 days' else rejected_at end where id in (current_setting('t.g6')::uuid,current_setting('t.g7')::uuid,current_setting('t.g2')::uuid);
 select set_config('t.aud',(select count(*) from audit.events)::text,true), set_config('t.rows',(select count(*) from hse.evidence_files)::text,true);
 grant usage on schema extensions to sentriq_evidence_worker; grant execute on all functions in schema extensions to sentriq_evidence_worker; -- test fixture only (rolled back)
+grant sentriq_evidence_worker to current_user; -- test fixture only (rolled back): the database user the suite connects as is not a superuser, so the role has to be granted to it before SET ROLE can assume it.
 set local role sentriq_evidence_worker;
 select extensions.is((api.evidence_worker_cleanup())->>'dryRun','true','D1 dry run is the default');
 reset role;
