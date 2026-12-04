@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0
       - name: Start disposable local Supabase
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector
       - name: Apply all migrations from an empty local database
