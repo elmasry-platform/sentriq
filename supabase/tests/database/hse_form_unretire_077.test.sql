@@ -1,7 +1,8 @@
 -- 077 (DRAFT): un-retire to Published on the same version, with history. Runs on a DB with 058..077 applied in order (final stack + 077). No embedded migration. Rolled back at the end.
+-- U28..U33 cover the 202612040001 in-place edit of a published template, which is why the second version in U25 is built through the draft path.
 -- Fixtures set by a test-only replica update (a touched draft) prove the gate that reads that state, not the path into it.
 begin;
-select extensions.plan(36);
+select extensions.plan(42);
 grant usage on schema extensions to anon, authenticated, service_role;
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) select ('e0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated','authenticated','m-'||i||'@example.test',now(),now(),now() from generate_series(1,8) i;
 select private.bootstrap_platform_owner('e0000000-0000-0000-0000-000000000001');
@@ -131,6 +132,9 @@ select api.form_submit_for_approval(current_setting('u77.w')::uuid,1,'w first');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select api.form_approve_publish(current_setting('u77.w')::uuid,(select revision from hse.form_templates where id=current_setting('u77.w')::uuid));
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+-- 202612040001: save_draft on a published template now edits it in place and keeps it published, so the second
+-- version is built through the draft path that still exists: published -> draft -> edit -> submit -> approve.
+select api.form_set_status(current_setting('u77.w')::uuid,(select revision from hse.form_templates where id=current_setting('u77.w')::uuid),'draft');
 select api.form_save_draft(current_setting('u77.w')::uuid,(select revision from hse.form_templates where id=current_setting('u77.w')::uuid),'{"en":"W2","ar":"س"}','Safety',extensions.d62_1());
 select api.form_submit_for_approval(current_setting('u77.w')::uuid,(select revision from hse.form_templates where id=current_setting('u77.w')::uuid),'w second');
 reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -141,5 +145,19 @@ select extensions.is((select count(*)::int||'/'||max(version) from hse.form_vers
 select extensions.is((extensions.x($q$select api.form_set_status(current_setting('u77.w')::uuid,(select revision from hse.form_templates where id=current_setting('u77.w')::uuid),'published')::text$q$)),'ok:','U26 a retired template with two versions un-retires (hash is checked against the latest, version 2)');
 reset role;
 select extensions.is((select status||'/'||(select count(*) from hse.form_versions where template_id=current_setting('u77.w')::uuid)||'/'||(select summary->>'version' from audit.events where action_key='hse.form_templates.status.published' and record_id=current_setting('u77.w')::uuid and summary->>'event'='unretired') from hse.form_templates where id=current_setting('u77.w')::uuid),'published/2/2','U27 it is published, still two version rows, and the event names version 2');
+-- 202612040001: a published template is edited in place. save_draft keeps the status, bumps the revision and writes
+-- one new version row that is published without an approval.
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select set_config('u77.p',api.form_create_draft('e1000000-0000-0000-0000-00000000000a','{"en":"P","ar":"س"}','Safety',extensions.d62_1())::text,true);
+select api.form_submit_for_approval(current_setting('u77.p')::uuid,1,'p first');
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000003',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select api.form_approve_publish(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid));
+reset role; select set_config('request.jwt.claim.sub','e0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+select extensions.is((select status||'/'||revision from hse.form_templates where id=current_setting('u77.p')::uuid),'published/1','U28 control: the second template is published at revision 1');
+select extensions.is(api.form_save_draft(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'{"en":"P2","ar":"س"}','Safety',extensions.d62_1()),2,'U29 an edit of a published template returns revision 2');
+select extensions.is((select status||'/'||(title->>'en') from hse.form_templates where id=current_setting('u77.p')::uuid),'published/P2','U30 the edit kept the template published and replaced its content');
+select extensions.is((select count(*)::int||'/'||max(version) from hse.form_versions where template_id=current_setting('u77.p')::uuid),'2/2','U31 the in-place edit wrote version 2');
+select extensions.is((select (approved_at is null)::text||'/'||(published_by='e0000000-0000-0000-0000-000000000002')::text||'/'||(snapshot->'title'->>'en') from hse.form_versions where template_id=current_setting('u77.p')::uuid and version=2),'true/true/P2','U32 version 2 has no approval, names the editor as publisher and carries the new content');
+select extensions.is((extensions.x($q$select api.form_submit_for_approval(current_setting('u77.p')::uuid,(select revision from hse.form_templates where id=current_setting('u77.p')::uuid),'p second')::text$q$)),'ERR/23514/form_status_transition_not_allowed/H:','U33 submit for approval from published is refused: the edit already published');
 select * from extensions.finish();
 rollback;
