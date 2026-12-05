@@ -193,7 +193,8 @@ select extensions.is(((select count(*)::int from hse.findings where id='96000000
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009e5',true); set local role authenticated;
 select extensions.is(((select count(*)::int from api.v_findings)),1,'F9 a reviewer holding only the stage key reads the finding of the inspection');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009e6',true); set local role authenticated;
-select extensions.is(((select count(*)::int from api.v_findings where id in ('96000000-0000-0000-0000-000000000001','96000000-0000-0000-0000-000000000002','96000000-0000-0000-0000-000000000003'))),3,'F10 a holder of findings.read still reads the site findings (old path kept)');
+select extensions.is(((select count(*)::int from api.v_findings where -- 202612040003: finding …03 belongs to a Draft inspection of another inspector, so a findings.read holder no longer reads it (was 3).
+id in ('96000000-0000-0000-0000-000000000001','96000000-0000-0000-0000-000000000002','96000000-0000-0000-0000-000000000003'))),2,'F10 a holder of findings.read still reads the site findings of submitted inspections (old path kept); the finding of another inspector''s draft (…03) is no longer readable (202612040003)');
 reset role;
 select extensions.is(((private.template_title('9b000000-0000-0000-0000-00000000000b','94000000-0000-0000-0000-0000000000a1') is null)::text),'true','T1 the title helper does not cross tenants');
 reset role; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009e4',true); set local role authenticated;

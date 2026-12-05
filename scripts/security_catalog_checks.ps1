@@ -103,6 +103,7 @@ declare
     'private.assigned_inspection_ids(uuid, integer, timestamp with time zone, uuid)',
     'private.evidence_review_visible(uuid, uuid, uuid, text, text, uuid)',
     'private.form_reason_enough(text)',
+    'private.draft_inspection_readable(uuid, uuid)',
     'private.inspection_occurrence_cancelled(uuid, uuid)',
     'private.inspection_plan_for(uuid, uuid)',
     'private.is_evidence_worker()',
