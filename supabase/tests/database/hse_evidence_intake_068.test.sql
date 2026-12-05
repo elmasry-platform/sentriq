@@ -1,6 +1,8 @@
 -- 068 (HSE M05): evidence intake rules, scan state, hashes, immutability, supersede, download gate.
 -- Embeds the rollback and the migration (checked by scripts/check_068_embed.sh). Needs 062 to 067 applied. Rolled back at the end.
 begin;
+-- Undo the 202612040003 policy first: it reads evidence_files.inspection_id, which this pre-068 state drops (it is a policy only, no data; transaction-local).
+drop policy if exists evidence_files_draft_confidentiality on hse.evidence_files;
 -- Undo the 084 and 085 objects first (this test embeds the 068 state). Same statements as the 084 and 085 rollback files, without the role drop.
 drop function if exists api.evidence_worker_cleanup_done(uuid[]);
 drop function if exists api.evidence_worker_quarantine_done(uuid[]);
