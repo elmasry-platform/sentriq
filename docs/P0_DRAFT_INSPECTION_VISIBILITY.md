@@ -1,6 +1,6 @@
 # P0: Draft inspection visibility (migrations 202612040003 and 202612040004)
 
-Status: committed on a feature branch for review. **Not applied to any hosted database (TEST or Production).** Applying it is a separate, explicitly approved step.
+Status: both migrations were applied to the hosted TEST database (`recovera`) on 2026-12-05. They were applied from the committed SQL, unchanged, using the Supabase Management API query endpoint because the CLI was unavailable and the stored database password was rejected. Each migration file ran in its own `BEGIN`/`COMMIT` transaction. Production was not changed. The TEST migration ledger records versions `202612040003` and `202612040004`; no timestamp-version entry was added. The repository CI uses a disposable local Supabase database and does not push migrations to remote databases.
 
 ## What was wrong
 `hse.inspections.inspections_read` (migration 001) had no status predicate. Any holder of site-scoped `hse.inspections.read` (the seeded `inspector` role has it) read other people's Draft rows, including `answers` through `api.v_inspections` (security_invoker). The reviewer-stage branch resolved `hse.inspections.review.||coalesce(current_stage,'reviewer_1')` for a Draft (current_stage is NULL), so a reviewer_1 key also exposed Drafts. Schedules generate Drafts up to 30 days ahead, so future Drafts were exposed too. Findings (written while the inspection is a Draft) and evidence (`hse.evidence_files`, and Storage reads through it) had their own direct `can_access_hse` branches with the same gap. Not a cross-tenant issue.
@@ -30,9 +30,20 @@ Functions: `private.can_view_draft_inspection(uuid,uuid,uuid)` is SECURITY INVOK
 ## Rollback
 `supabase/rollbacks/202612040003_hse_draft_inspection_visibility_rls.rollback.sql` drops the three policies, then `private.draft_inspection_readable`, then `private.can_view_draft_inspection`. No data is touched. Rolling back re-opens the P0 gap. Remove `'private.draft_inspection_readable(uuid, uuid)'` from `scripts/security_catalog_checks.ps1` with it.
 
-## Before merge (not run by the author)
-Run the full pgTAP suite and `scripts/security_catalog_checks.ps1` / `scripts/check_database_contract.ps1` against the disposable local Supabase stack (the CI `database` workflow does this). Then, after explicit approval only, apply to TEST.
+## TEST verification and remaining limits (2026-12-05)
 
+- The catalog on TEST contains six `*_draft_confidentiality` policies, all `RESTRICTIVE SELECT`. The four helpers are executable by `authenticated` only; none is executable by `anon` or `service_role`; all use an empty `search_path`. The three `SECURITY DEFINER` helpers are owned by `postgres`, which has `BYPASSRLS`.
+- The 109-assertion pgTAP run on TEST passed. The existing active platform owner in TEST conflicted with the test's empty-database bootstrap, so the runner made two transaction-local harness adjustments: it temporarily disabled that active owner before bootstrap and used `finish(true)` to enforce a failing plan. No assertion was weakened, the transaction was rolled back, and no test fixtures remained. The committed test file was not changed for this TEST-only adjustment.
+- The five-user authorization matrix was exercised on TEST with real user JWTs inside a transaction that was rolled back. The tested database RLS policies and RPCs produced the expected visibility and denial results.
+- CI on the PR head passed the full disposable-local database workflow: migration reset from empty, pgTAP three times, security probes, catalog/ACL checks, concurrency and cleanup tests, and database lint. The static contract check also passed. The Supabase Preview check was skipped because preview branches are disabled.
+- Performance: median increased from 9,797 ms (4 baseline reads) to 10,516 ms (8 post-change reads), +7.3%, within the 20% median gate. However, three post-change reads were 12,204 ms and 13,997 ms or other measurements above the 20% threshold; the query was already slow and variable before this change. Treat this as inconclusive performance variance, not a stable improvement.
+- Not yet verified end-to-end: a real object was not uploaded and retrieved through the Supabase Storage API. The metadata/RPC authorization boundary was tested, but actual byte transfer still needs a real-object integration test. The five-user matrix was exercised through SQL/RLS/RPC with real JWTs, not through the UI.
+
+The current TEST behavior is fail-closed: delegated Company Admins and HSE managers do not see other users' Drafts by default. An Action on a Draft inspection, including its updates, follow-ups and linked evidence, remains hidden from the Action owner and `hse.actions.*` holders until the inspection leaves Draft. Changing that behavior requires a separate owner-approved design and migration.
+
+## Merge and rollout boundary
+
+PR #36 contains the exact SQL now applied to TEST. The repository's `database.yml` workflow is local-only: it resets and tests a disposable local Supabase stack; it does not apply remote migrations. The Supabase Preview check is disabled. Merging this PR records the tested migration files in `main`; it does not itself apply them to Production. Do not re-run these migrations against TEST: their versions are already recorded there. Production remains untouched and requires a separate explicit rollout decision.
 
 ## Follow-up review (migration 202612040004)
 An independent review found paths the first migration did not cover. All were confirmed from source and reproduced by tests that fail when the migration is rolled back.
