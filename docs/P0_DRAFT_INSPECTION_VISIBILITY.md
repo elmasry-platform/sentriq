@@ -22,7 +22,7 @@ Functions: `private.can_view_draft_inspection(uuid,uuid,uuid)` is SECURITY INVOK
 
 ## Known limits and decisions needed
 1. Delegated Company Admins and any "HSE manager" role get NO new Draft access. The authorization model has no explicit permission for it, so the safe default (deny) applies. **Owner decision needed only if such access is wanted.**
-2. `private.draft_inspection_readable` relies on the migration owner bypassing RLS when it reads `hse.inspections` (same dependency as existing definer helpers such as `private.inspection_occurrence_cancelled`). If the owner did not bypass RLS the helper over-denies (verified in a local experiment: no leak, positive reads degrade). Confirm in the Supabase local/CI run.
+2. Deployment prerequisite verified for this rollout: on TEST, the three `SECURITY DEFINER` helpers are owned by `postgres` with `BYPASSRLS=true`; CI assertion Q3 verifies the same prerequisite on the disposable local Supabase stack. If a future environment uses a different function owner without `BYPASSRLS`, these helpers fail closed by over-denying legitimate reads rather than exposing rows.
 3. Platform Owner/Sub-owner: unchanged. The restrictive platform boundary still applies and this migration cannot add access. `api.platform_read_company` (audited platform read) was not changed.
 4. Existing assertions changed because they asserted the vulnerable behavior: `hse_can_list_inspections_093` (12 row counts), `hse_review_views_070` F10 (3 to 2). `hse_evidence_intake_068` drops the new evidence policy first, because that test simulates a pre-068 schema by dropping `evidence_files.inspection_id`.
 5. Rolling back an earlier migration that drops `hse.evidence_files.inspection_id` requires rolling this one back first.
