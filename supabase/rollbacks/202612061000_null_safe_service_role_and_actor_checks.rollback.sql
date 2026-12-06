@@ -168,45 +168,6 @@ begin
  return v_id;
 end $function$;
 
-CREATE OR REPLACE FUNCTION api.create_invitation(p_tenant_id uuid, p_email text, p_level text, p_actor_user_id uuid, p_ttl interval DEFAULT '7 days'::interval)
- RETURNS TABLE(invitation_id uuid, token text)
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare v_token text:=encode(extensions.gen_random_bytes(32),'hex'); v_id uuid; v_email text:=lower(btrim(p_email));
-begin
- if not exists(select 1 from iam.memberships m join core.tenants t on t.id=m.tenant_id
-    where m.tenant_id=p_tenant_id and m.user_id=p_actor_user_id and m.member_role='company_superadmin'
-      and m.status='active' and t.status='active')
-   or p_level not in ('company_admin','employee') or v_email is null or length(v_email)<3 or length(v_email)>254
-   or p_ttl is null or p_ttl<=interval '0' or p_ttl>interval '30 days' then
-   raise exception 'invitation_not_allowed' using errcode='42501';
- end if;
- perform pg_advisory_xact_lock(hashtextextended('sentriq-invitation:'||p_tenant_id::text||':'||v_email,0));
- if exists(select 1 from iam.memberships m where m.tenant_id=p_tenant_id and m.email=v_email
-    and m.status='active') then
-   raise exception 'active_membership_already_exists' using errcode='23505';
- end if;
- update iam.invitations set revoked_at=now(),revoked_by=p_actor_user_id,revoke_reason='Expired before reinvitation'
-  where tenant_id=p_tenant_id and email=v_email and accepted_at is null and revoked_at is null and expires_at<=now();
- if exists(select 1 from iam.invitations where tenant_id=p_tenant_id and email=v_email
-    and accepted_at is null and revoked_at is null) then
-   raise exception 'invitation_already_pending' using errcode='23505';
- end if;
- insert into iam.invitations(tenant_id,email,token_hash,intended_level,invited_by,expires_at)
- values(p_tenant_id,v_email,extensions.digest(v_token,'sha256'),p_level,p_actor_user_id,now()+p_ttl)
- returning id into v_id;
- return query select v_id,v_token;
-end $function$;
-
-CREATE OR REPLACE FUNCTION api.accept_invitation(p_token text, p_auth_user_id uuid)
- RETURNS uuid
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$ select private.accept_invitation_core(p_token,p_auth_user_id) $function$;
-
 CREATE OR REPLACE FUNCTION api.revoke_permission_action(p_tenant_id uuid, p_action_id uuid, p_reason text)
  RETURNS void
  LANGUAGE plpgsql
