@@ -41,6 +41,7 @@ update core.tenants set status='active' where id='eeeeeeee-eeee-eeee-eeee-eeeeee
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-000000000a03','authenticated','authenticated','gs-sub@example.test','',now(),'{}','{}',now(),now());
 insert into iam.platform_operators(user_id,operator_role,created_by) values('00000000-0000-0000-0000-000000000a03','subowner','00000000-0000-0000-0000-000000000a01');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: full grant (default-deny model)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' on conflict(user_id,permission_key) do nothing;
 insert into t select 'sub',invitation_id,token from private.insert_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','sub-made@example.test',null,'company_admin',interval '1 day','[]'::jsonb,null,'platform','00000000-0000-0000-0000-000000000a03');
 select extensions.ok(private.validate_signup_invitation('sub-made@example.test',(select token from t where label='sub')),'G20 invitation by an active Sub-owner passes');
 update iam.platform_operators set active=false,deactivated_at=now() where user_id='00000000-0000-0000-0000-000000000a03';

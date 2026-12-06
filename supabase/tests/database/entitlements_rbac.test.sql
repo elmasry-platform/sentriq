@@ -25,6 +25,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
  ('00000000-0000-0000-0000-000000000014','authenticated','authenticated','tenant-b-second-employee@example.test','',now(),'{}','{}',now(),now());
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-000000000001');
 insert into iam.platform_operators(user_id,operator_role,created_by) values('00000000-0000-0000-0000-000000000007','subowner','00000000-0000-0000-0000-000000000001');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: full grant (default-deny model)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' on conflict(user_id,permission_key) do nothing;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 insert into core.tenants(id,name,created_by) values
