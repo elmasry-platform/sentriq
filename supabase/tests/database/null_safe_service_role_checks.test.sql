@@ -3,7 +3,7 @@
 begin;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
-select extensions.plan(16);
+select extensions.plan(15);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values
  ('5e000000-0000-0000-0000-000000000001','authenticated','authenticated','nsr-creator@example.test',now(),now(),now()),
