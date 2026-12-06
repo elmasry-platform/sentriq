@@ -2,8 +2,8 @@
 // Not a substitute for pgTAP on the real schema (supabase test db).
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
-const dir = new URL('../../migrations/', import.meta.url).pathname;
-const rb = new URL('../../rollbacks/', import.meta.url).pathname;
+const dir = new URL('../../supabase/migrations/', import.meta.url).pathname;
+const rb = new URL('../../supabase/rollbacks/', import.meta.url).pathname;
 const stub = fs.readFileSync(new URL('./stub_schema.sql', import.meta.url), 'utf8');
 const U = n => `00000000-0000-0000-0000-00000000000${n}`;
 let pass = 0, fail = 0;
