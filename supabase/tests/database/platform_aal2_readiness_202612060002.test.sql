@@ -1,6 +1,6 @@
 -- 202612060002: AAL2 readiness. CI applies every migration first. Rolled back at the end.
 -- Not executed by the author (no local Supabase stack was available); the same migration file is executed
--- by supabase/tests/standalone/run_aal2_readiness.mjs against a stub schema.
+-- by scripts/standalone-checks/run_aal2_readiness.mjs against a stub schema.
 begin;
 select extensions.plan(16);
 grant usage on schema extensions to anon, authenticated, service_role;
@@ -48,6 +48,6 @@ select extensions.throws_ok($$delete from iam.platform_security_settings$$,'2351
 select extensions.throws_ok($$truncate iam.platform_security_settings$$,'23514','platform_security_setting_not_deletable','T15 truncate blocked');
 -- service_role path
 insert into iam.platform_security_settings(setting_key,enabled,reason) values('require_aal2',false,'x') on conflict do nothing;
-select extensions.has_function('api','set_membership_status',array['uuid','uuid','text','uuid','text'],'T16 api.set_membership_status still present');
+select extensions.ok(to_regprocedure('api.set_membership_status(uuid,uuid,text,uuid,text)') is not null,'T16 api.set_membership_status still present');
 select * from extensions.finish();
 rollback;
