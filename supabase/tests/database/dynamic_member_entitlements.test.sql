@@ -142,7 +142,7 @@ select extensions.is((select g->>'status' from jsonb_array_elements(api.member_e
 
 -- 8 Subowner capability withdrawal
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000009');
-select extensions.lives_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000007','hse.dashboard.read','deny','Subowner default power')$$,'T8 Subowner holds member.permissions by default');
+select extensions.throws_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000007','hse.dashboard.read','deny','Subowner default power')$$,'42501','platform_member_decision_not_authorized','T8 default-deny: a Subowner without an explicit member.permissions grant is refused (was: held it by default-allow)');
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
 select extensions.lives_ok($$select api.set_subowner_platform_permission('a0000000-0000-0000-0000-000000000009','member.permissions',false,'Owner withdraws member.permissions')$$,'T8 Owner withdraws member.permissions');
 select extensions.lives_ok($$select api.set_subowner_platform_permission('a0000000-0000-0000-0000-000000000009','member.entitlements',false,'Owner withdraws member.entitlements')$$,'T8 Owner withdraws member.entitlements');
