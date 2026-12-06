@@ -1,4 +1,4 @@
--- Rollback of 202612061000_null_safe_service_role_and_actor_checks: restores the function bodies observed on recovera before the change.
+-- Rollback of 202612050003_null_safe_service_role_and_actor_checks: restores the function bodies observed on recovera before the change.
 
 CREATE OR REPLACE FUNCTION api.create_invoice_draft(p_tenant_id uuid, p_invoice_number text, p_currency character, p_period_start timestamp with time zone, p_period_end timestamp with time zone)
  RETURNS uuid

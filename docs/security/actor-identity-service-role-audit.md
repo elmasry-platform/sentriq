@@ -58,7 +58,7 @@ Live operators: one active owner (ccbd624d...), one active sub-owner (655c6766..
 
 ## 5. What this PR changes
 
-Migration `202612061000_null_safe_service_role_and_actor_checks.sql` (rollback in `supabase/rollbacks/`):
+Migration `202612050003_null_safe_service_role_and_actor_checks.sql` (rollback in `supabase/rollbacks/`):
 1. `auth.role() is distinct from 'service_role'` in the three billing/usage functions.
 2. NULL-uid rejection and `is distinct from` in revoke_permission_action.
 3. A `service_role` claim check in api.create_invitation and api.accept_invitation (`trusted_invitation_required`, 42501). accept_invitation becomes plpgsql with the same signature and return type.
