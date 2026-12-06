@@ -16,6 +16,7 @@ select private.bootstrap_platform_owner('00000000-0000-0000-0000-0000000048a0');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000048a0',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 select api.manage_subowner('00000000-0000-0000-0000-0000000048a5',true);
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: full grant (default-deny model)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values ('48a00000-0000-0000-0000-00000000000a','Hardening 48','00000000-0000-0000-0000-0000000048a0');
 insert into core.org_units(id,tenant_id,name) values ('48600000-0000-0000-0000-000000000001','48a00000-0000-0000-0000-00000000000a','O1'),('48600000-0000-0000-0000-000000000002','48a00000-0000-0000-0000-00000000000a','O2');
 insert into core.sites(id,tenant_id,org_unit_id,name,code) values ('48500000-0000-0000-0000-000000000001','48a00000-0000-0000-0000-00000000000a','48600000-0000-0000-0000-000000000001','S1','S48-1'),('48500000-0000-0000-0000-000000000002','48a00000-0000-0000-0000-00000000000a','48600000-0000-0000-0000-000000000001','S2','S48-2');

@@ -1,7 +1,7 @@
 // Standalone execution of the REAL migration 057 + 202612060001 against a stub schema (PGlite). Not a substitute for pgTAP on the real schema.
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
-const dir = new URL('../../migrations/', import.meta.url).pathname;
+const dir = new URL('../../supabase/migrations/', import.meta.url).pathname;
 const stub = fs.readFileSync(new URL('./stub_schema.sql', import.meta.url), 'utf8');
 const U = n => `00000000-0000-0000-0000-00000000000${n}`;
 let pass = 0, fail = 0;
@@ -61,7 +61,7 @@ await db.exec(`select set_config('request.jwt.claims','{"aal":"aal2"}',false)`);
 t('AFTER: AAL switch ON + aal2 allows a granted key', (await allowed(U(2), 'company.lifecycle')) === true);
 // rollback file restores prior behaviour
 await db.exec(`update iam.platform_security_settings set enabled=false, reason='test off'`);
-await db.exec(fs.readFileSync(new URL('../../rollbacks/202612060001_platform_permission_default_deny.rollback.sql', import.meta.url), 'utf8'));
+await db.exec(fs.readFileSync(new URL('../../supabase/rollbacks/202612060001_platform_permission_default_deny.rollback.sql', import.meta.url), 'utf8'));
 await db.exec(`delete from iam.platform_permission_grants where user_id='${U(3)}'; insert into iam.platform_permission_grants values ('${U(3)}','company.lifecycle',true,'${U(1)}','seed',now())`);
 t('ROLLBACK: restores default-allow (ungranted key allowed again)', (await allowed(U(3), 'delegation.review')) === true);
 console.log(`\n${pass} passed, ${fail} failed`);

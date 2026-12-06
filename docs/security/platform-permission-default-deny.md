@@ -49,4 +49,4 @@ effective result (the five now report `granted:false`).
 ## Tests
 - `supabase/tests/database/platform_permission_default_deny_202612060001.test.sql` (22 pgTAP tests): missing row denied, explicit grant allowed, `granted=false` denied, new catalog key denied until granted, NULL/unknown key, inactive operator, non-operator, `api.my_platform_permissions`, `api.platform_subowner_permissions`.
 - 13 existing pgTAP files that create a Sub-owner by direct insert and then rely on default-allow now add a one-line full-grant fixture after that insert (they tested powers, not the default).
-- `supabase/tests/standalone/run_default_deny.mjs`: runs the REAL migration files (057, 202612060001 and its rollback) on PGlite with a stub schema. See PR for results.
+- `scripts/standalone-checks/run_default_deny.mjs`: runs the REAL migration files (057, 202612060001 and its rollback) on PGlite with a stub schema. See PR for results.
