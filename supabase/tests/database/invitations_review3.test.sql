@@ -18,6 +18,11 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000803'
 set local role authenticated;
 insert into inv select 'lim',* from api.create_company_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-lim@example.test','employee',interval '7 days','L','[{"permission_key":"hse.findings.read","decision":"deny"},{"permission_key":"hse.forms.read","decision":"allow"}]'::jsonb,'Starter access');
 insert into inv select 'ent',* from api.create_company_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-ent@example.test','employee',interval '7 days','E','[{"permission_key":"hse.forms.read","decision":"allow"},{"permission_key":"hse.findings.read","decision":"deny"}]'::jsonb,'Starter access');
+-- R5 exercises the WITHDRAWAL path, so the Subowner must hold member.permissions at creation time and lose it
+-- before acceptance. Under default-deny that grant is made explicitly here (owner RPC, rolled back with this transaction);
+-- no blanket fixture grants a contested key.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000801',true);
+select api.set_subowner_platform_permission('00000000-0000-0000-0000-000000000802','member.permissions',true,'r3 setup: the withdrawal path needs the grant first');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000802',true);
 insert into inv select 'plat',* from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-plat@example.test','P','employee',interval '7 days','[{"permission_key":"hse.forms.read","decision":"allow"},{"permission_key":"hse.findings.read","decision":"deny"}]'::jsonb,'Starter access');
 reset role;
