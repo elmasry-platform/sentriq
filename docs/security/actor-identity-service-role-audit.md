@@ -65,4 +65,4 @@ No grants, ACLs, search_path or owner-level behaviour change. Existing tests set
 
 Behaviour change to know about: a session with no role claim (a bare postgres connection) can no longer call the three billing/usage functions. If a migration script, pg_cron job or operator runbook calls them that way it must set the claim first.
 
-Test: `supabase/tests/database/null_safe_service_role_checks.test.sql` (10 assertions). Not run locally: no PostgreSQL server is available to me. It runs in the repository's CI on this PR.
+Test: `supabase/tests/database/null_safe_service_role_checks.test.sql` (16 assertions). Not run locally: no PostgreSQL server is available to me. It runs in the repository's CI on this PR.

@@ -6,6 +6,8 @@
 --  2. api.revoke_permission_action: with auth.uid() NULL, `d.created_by<>v_actor` is NULL and the whole
 --     authorisation test was NULL, so the revoke went through. A NULL actor is now rejected explicitly and the
 --     creator comparison uses IS DISTINCT FROM.
+--  3. api.create_invitation and api.accept_invitation relied on the EXECUTE ACL alone (postgres, service_role).
+--     They now also require the service_role claim, so the ACL is not the only barrier.
 -- Owner-level authority, grants and ACLs are unchanged: CREATE OR REPLACE keeps existing privileges and search_path.
 
 CREATE OR REPLACE FUNCTION api.create_invoice_draft(p_tenant_id uuid, p_invoice_number text, p_currency character, p_period_start timestamp with time zone, p_period_end timestamp with time zone)
@@ -192,4 +194,52 @@ begin
  update iam.permission_action_grants set status='revoked' where tenant_id=p_tenant_id and id=p_action_id;
  insert into audit.events(tenant_id,actor_user_id,scope_kind,action_key,record_type,record_id,summary)
  values(p_tenant_id,v_actor,d.scope_kind,'iam.action_decision.revoked','iam.permission_action_grants',d.id,jsonb_build_object('reason',btrim(p_reason)));
+end $function$;
+
+CREATE OR REPLACE FUNCTION api.create_invitation(p_tenant_id uuid, p_email text, p_level text, p_actor_user_id uuid, p_ttl interval DEFAULT '7 days'::interval)
+ RETURNS TABLE(invitation_id uuid, token text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare v_token text:=encode(extensions.gen_random_bytes(32),'hex'); v_id uuid; v_email text:=lower(btrim(p_email));
+begin
+ if auth.role() is distinct from 'service_role' then
+   raise exception 'trusted_invitation_required' using errcode='42501';
+ end if;
+ if not exists(select 1 from iam.memberships m join core.tenants t on t.id=m.tenant_id
+    where m.tenant_id=p_tenant_id and m.user_id=p_actor_user_id and m.member_role='company_superadmin'
+      and m.status='active' and t.status='active')
+   or p_level not in ('company_admin','employee') or v_email is null or length(v_email)<3 or length(v_email)>254
+   or p_ttl is null or p_ttl<=interval '0' or p_ttl>interval '30 days' then
+   raise exception 'invitation_not_allowed' using errcode='42501';
+ end if;
+ perform pg_advisory_xact_lock(hashtextextended('sentriq-invitation:'||p_tenant_id::text||':'||v_email,0));
+ if exists(select 1 from iam.memberships m where m.tenant_id=p_tenant_id and m.email=v_email
+    and m.status='active') then
+   raise exception 'active_membership_already_exists' using errcode='23505';
+ end if;
+ update iam.invitations set revoked_at=now(),revoked_by=p_actor_user_id,revoke_reason='Expired before reinvitation'
+  where tenant_id=p_tenant_id and email=v_email and accepted_at is null and revoked_at is null and expires_at<=now();
+ if exists(select 1 from iam.invitations where tenant_id=p_tenant_id and email=v_email
+    and accepted_at is null and revoked_at is null) then
+   raise exception 'invitation_already_pending' using errcode='23505';
+ end if;
+ insert into iam.invitations(tenant_id,email,token_hash,intended_level,invited_by,expires_at)
+ values(p_tenant_id,v_email,extensions.digest(v_token,'sha256'),p_level,p_actor_user_id,now()+p_ttl)
+ returning id into v_id;
+ return query select v_id,v_token;
+end $function$;
+
+CREATE OR REPLACE FUNCTION api.accept_invitation(p_token text, p_auth_user_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+ if auth.role() is distinct from 'service_role' then
+   raise exception 'trusted_invitation_required' using errcode='42501';
+ end if;
+ return private.accept_invitation_core(p_token,p_auth_user_id);
 end $function$;
