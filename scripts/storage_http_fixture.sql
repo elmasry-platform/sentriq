@@ -61,6 +61,7 @@ insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_recor
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png','i.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','confirmed','infected'),
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png','u.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','confirmed','not_scanned'),
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png','rs.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','rejected','infected');
+set local session_replication_role = origin;
 -- Reviewer c5: plain employee with the generic review key on site A (reads evidence through sentriq_evidence_read_reviewer).
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values ('92000000-0000-0000-0000-000000000005','9a000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000009c5','employee','active','ev-reviewer-a@example.test');
 insert into iam.site_access(tenant_id,membership_id,site_id,granted_by) values ('9a000000-0000-0000-0000-00000000000a','92000000-0000-0000-0000-000000000005','93000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000009c1');
@@ -72,6 +73,7 @@ insert into iam.role_version_permissions(role_version_id,permission_key,scope_ki
 alter table iam.role_version_permissions enable trigger role_version_permission_immutable;
 insert into iam.membership_roles(tenant_id,membership_id,role_id,role_version_id,granted_by) select r.tenant_id,'92000000-0000-0000-0000-000000000005',r.id,rv.id,'00000000-0000-0000-0000-0000000009c1' from iam.roles r join iam.role_versions rv on rv.role_id=r.id and rv.version_no=1 where r.role_key='ev_reviewer' and r.tenant_id='9a000000-0000-0000-0000-00000000000a';
 -- Evidence rows must point at the submitted inspection for the reviewer path.
+set local session_replication_role = replica;
 update hse.evidence_files set inspection_id='96000000-0000-0000-0000-0000000000a1' where tenant_id='9a000000-0000-0000-0000-00000000000a' and inspection_id is null;
 set local session_replication_role = origin;
 commit;

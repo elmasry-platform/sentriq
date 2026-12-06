@@ -22,12 +22,14 @@ jobs:
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector
       - name: BASELINE without 202612050001 (the matrix must see the old hole)
         run: |
+          set -eo pipefail
           mkdir -p /tmp/held && mv supabase/migrations/202612050001_* /tmp/held/
           supabase db reset --local
           eval "$(supabase status -o env)"
           MODE=baseline API_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" DB_URL="$DB_URL" scripts/storage_http_matrix.sh | tee /tmp/matrix-baseline.md
       - name: AFTER with 202612050001
         run: |
+          set -eo pipefail
           mv /tmp/held/202612050001_* supabase/migrations/
           supabase db reset --local
           eval "$(supabase status -o env)"
