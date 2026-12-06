@@ -3,7 +3,7 @@
 Status: PR only. Not applied to TEST (`recovera`). Merging to main triggers the `deploy-migrations` job, which applies pending migrations to TEST, so merge only when that is intended.
 
 ## What changes
-`sentriq_evidence_read` (user SELECT on `storage.objects`) now requires the evidence row to be `status='confirmed'`, `scan_state<>'infected'` and, unless `private.evidence_allow_unscanned()` (false today), `scan_state<>'not_scanned'`. The uploader's old branch "pending and mine" is gone. Tenant, site, linked-record scope and the two keys (`hse.evidence.read`, `hse.evidence.upload`) are unchanged. Reviewer policy (082), worker policies, upload policy and the Draft confidentiality policies (202612040003/4) are unchanged.
+`sentriq_evidence_read` (user SELECT on `storage.objects`) now requires the evidence row to be `status='confirmed'` and `scan_state='clean'`. The policy deliberately does not call `private.evidence_allow_unscanned()`: role `authenticated` has no EXECUTE on it, so a policy that calls it fails with 42501 on every read (this was found by the real Storage HTTP matrix; the first version of the patch had this bug). Because that switch is false today, `clean` equals the download rule of `api.evidence_get_download`. If the switch is ever turned on, Storage stays stricter than the RPC until a new migration relaxes it. The uploader's old branch "pending and mine" is gone. Tenant, site, linked-record scope and the two keys (`hse.evidence.read`, `hse.evidence.upload`) are unchanged. Reviewer policy (082), worker policies, upload policy and the Draft confidentiality policies (202612040003/4) are unchanged.
 
 Storage creates a signed URL by reading the object under the caller's role, so this SELECT policy decides whether a URL can be created. From the apply on, nobody but the worker can create a URL for a pending, rejected, infected, unscanned or orphan object.
 
@@ -20,7 +20,7 @@ All policies on the table are PERMISSIVE (they are ORed); `pg_policies` is check
 Postgres applies SELECT policies to `INSERT ... RETURNING`. With the pending branch removed, the uploader cannot see their own new pending object, so an upload could fail if Storage's insert returns the row under the caller's role. This is tested over real HTTP (cases U1, U2) by `scripts/storage_http_matrix.sh` in `.github/workflows/storage-http.yml`. Pending SELECT must not be restored to make uploads work; if U1 fails the fix is a signed upload URL issued by the Backend.
 
 ## Tests
-- pgTAP: `supabase/tests/database/storage_evidence_policies.test.sql` (35 assertions).
+- pgTAP: `supabase/tests/database/storage_evidence_policies.test.sql` (36 assertions).
 - HTTP: the matrix runs twice on a disposable local Supabase: BASELINE without this migration (must show the hole open) and AFTER with it.
 - Not covered: Draft-inspection objects over HTTP (covered at policy level by 202612040003/4 tests), the S3-compatible endpoint, a worker JWT, hosted TEST, production data.
 

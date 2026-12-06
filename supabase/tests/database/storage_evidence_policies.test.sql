@@ -6,7 +6,7 @@ grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- Match real Supabase: the API roles hold table privileges on storage.objects, so denials below come from RLS, not from privileges.
 grant select,insert,update,delete on storage.objects to anon, authenticated, service_role;
-select extensions.plan(35);
+select extensions.plan(36);
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009c1','authenticated','authenticated','ev-owner@example.test','',now(),'{}','{}',now(),now()),
  ('00000000-0000-0000-0000-0000000009c2','authenticated','authenticated','ev-up-a@example.test','',now(),'{}','{}',now(),now()),
@@ -133,10 +133,11 @@ reset role;
 set local session_replication_role = replica;
 update hse.evidence_files set scan_state='clean', status='pending' where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png';
 set local session_replication_role = origin;
+select extensions.is((select has_function_privilege('authenticated','private.evidence_allow_unscanned()','EXECUTE')),false,'E35 authenticated has no EXECUTE on private.evidence_allow_unscanned, which is why the policy must not call it (E02/E03 would fail with 42501 if it did)');
 -- Catalog guards: every policy that can SELECT from storage.objects, and its type.
 select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.cmd in ('SELECT','ALL') and p.permissive<>'PERMISSIVE'),0,'E32 no RESTRICTIVE SELECT policy exists on storage.objects (so the permissive set below is the whole read story)');
 select extensions.is((select array_agg(p.policyname order by p.policyname) from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.cmd in ('SELECT','ALL') and (p.qual ilike '%sentriq-hse-evidence%' or p.qual ilike '%sentriq-hse-quarantine%' or p.qual is null or p.qual !~ $re$^\(bucket_id = '[^']+'::text\)$$re$ or p.policyname like 'sentriq_%')),array['sentriq_evidence_read','sentriq_evidence_read_reviewer','sentriq_evidence_worker_read']::text[],'E33 the only SELECT-capable policies that can match the evidence or quarantine bucket are the user, reviewer and worker policies. A new permissive SELECT policy would reopen pending reads');
-select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.policyname='sentriq_evidence_read' and p.roles=array['authenticated']::name[] and p.qual like '%''confirmed''%' and p.qual not like '%pending%' and p.qual like '%evidence_allow_unscanned%'),1,'E34 catalog: sentriq_evidence_read is for authenticated, requires confirmed, honours the unscanned switch and no longer mentions pending');
+select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.policyname='sentriq_evidence_read' and p.roles=array['authenticated']::name[] and p.qual like '%''confirmed''%' and p.qual like '%''clean''%' and p.qual not like '%pending%' and p.qual not like '%evidence_allow_unscanned%'),1,'E34 catalog: sentriq_evidence_read is for authenticated, requires confirmed and clean, no longer mentions pending, and does not call evidence_allow_unscanned (authenticated has no EXECUTE on it)');
 reset role;
 set local role anon;
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-evidence'),0,'E16a anon sees 0 evidence objects through RLS (privilege exists, 2 fixture objects incl. a confirmed one are hidden)');

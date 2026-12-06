@@ -5,8 +5,10 @@
 --   An uploader could therefore sign a link for a pending, never scanned file and hand it to anyone, around api.evidence_get_download, which refuses pending.
 --
 -- Change: for ordinary users (role authenticated) an object is readable, and a signed URL can be created for it, only while its evidence row is
---   status = 'confirmed', scan_state <> 'infected', and scan_state <> 'not_scanned' unless private.evidence_allow_unscanned() is true (it is 'select false' today).
---   This mirrors the availability rule of api.evidence_get_download. The tenant, site, linked-record scope and the two permission keys
+--   status = 'confirmed' AND scan_state = 'clean'. This is the availability rule of api.evidence_get_download as it behaves today (private.evidence_allow_unscanned() is
+--   'select false'), but the policy does NOT call that function: role authenticated has no EXECUTE on it, and a policy that calls it fails with 42501 "permission denied for
+--   function evidence_allow_unscanned" on every read (found by the real Storage HTTP matrix, case C1). If the switch is ever turned on, Storage stays stricter than
+--   api.evidence_get_download (an unscanned object is still not signable); that is the safe direction and needs its own migration to relax. The tenant, site, linked-record scope and the two permission keys
 --   (hse.evidence.read, hse.evidence.upload) are exactly as in 084. Reviewer access (sentriq_evidence_read_reviewer, 082) and the worker policies
 --   are not touched. Draft inspection confidentiality (202612040003, 202612040004) still applies, because the subquery on hse.evidence_files runs under the caller's RLS.
 --   Upload (sentriq_evidence_upload, INSERT) is not touched.
@@ -32,7 +34,6 @@ create policy sentriq_evidence_read on storage.objects for select to authenticat
       and e.tenant_id=private.path_uuid(split_part(storage.objects.name,'/',1))
       and e.site_id=private.path_uuid(split_part(storage.objects.name,'/',2))
       and e.status='confirmed'
-      and e.scan_state<>'infected'
-      and (e.scan_state<>'not_scanned' or private.evidence_allow_unscanned())
+      and e.scan_state='clean'
       and (private.can_access_hse(e.tenant_id,'hse.evidence.read',e.site_id,false,e.linked_record_type,e.linked_record_id)
         or private.can_access_hse(e.tenant_id,'hse.evidence.upload',e.site_id,false,e.linked_record_type,e.linked_record_id))));
