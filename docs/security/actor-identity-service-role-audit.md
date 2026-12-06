@@ -8,8 +8,8 @@ Functions executable by `service_role` and not by `authenticated` (live ACL): ap
 
 | Function | Actor/tenant param | Caller found in backend repo | Caller found elsewhere in org code | Own role check (live) |
 |---|---|---|---|---|
-| api.accept_invitation(p_token, p_auth_user_id) | auth user id | none | none (only DB repo docs, tests, scripts) | none (ACL only), proposal |
-| api.create_invitation(p_tenant_id, p_email, p_level, p_actor_user_id, p_ttl) | actor, tenant | none | none | none (ACL only), proposal |
+| api.accept_invitation(p_token, p_auth_user_id) | auth user id | none | none (only DB repo docs, tests, scripts) | none (ACL only) -> service_role claim check added in this PR |
+| api.create_invitation(p_tenant_id, p_email, p_level, p_actor_user_id, p_ttl) | actor, tenant | none | none | none (ACL only) -> service_role claim check added in this PR |
 | api.set_membership_status(..., p_actor_user_id, p_reason) | actor, tenant | none | none | `is distinct from` (NULL-safe) |
 | api.create_invoice_draft(p_tenant_id, ...) | tenant | none | none | `<>` NULL-unsafe -> fixed |
 | api.invoice_usage_event(p_usage_event_id, p_invoice_id, ...) | none (ids) | none | none | `<>` NULL-unsafe -> fixed |
@@ -31,7 +31,7 @@ Actor trust inside the functions (live bodies):
 | ID | Where | Finding | Exploitability | Status |
 |---|---|---|---|---|
 | SEC-ACTOR-01 | api.create_invoice_draft, api.invoice_usage_event, api.record_feature_usage | `auth.role()<>'service_role'`: NULL role makes the guard NULL, so it is skipped. 3 functions, matching the review. | Needs EXECUTE (postgres or service_role) and a session with no role claim. Not reachable by anon/authenticated. | Fixed in this PR |
-| SEC-ACTOR-02 | api.create_invitation, api.accept_invitation | No role check at all, ACL is the only barrier. | Same as above. | Proposal, not in this PR: adding the check made existing pgTAP files fail (phase1_permission_completion calls accept_invitation with no service_role claim), so those tests would need claims added first |
+| SEC-ACTOR-02 | api.create_invitation, api.accept_invitation | No role check at all, ACL is the only barrier. | Same as above. | Fixed in this PR: both now require the service_role claim (`trusted_invitation_required`). Existing tests that called them without a claim were updated to carry one. |
 | SEC-ACTOR-03 | api.revoke_permission_action | With `auth.uid()` NULL, `d.created_by<>v_actor` is NULL and `NULL and not can_manage_tenant()` is NULL, so the whole test is NULL and the revoke proceeds with a NULL audit actor. `created_by` is NOT NULL with an FK, so the NULL-created_by variant cannot occur. | Needs an `authenticated`-role JWT with no `sub`. GoTrue always sets `sub`; a minted token from the JWT secret holder could omit it. Low. | Fixed in this PR |
 
 ## 3. Potential findings (not changed, evidence only)
@@ -61,8 +61,9 @@ Live operators: one active owner (ccbd624d...), one active sub-owner (655c6766..
 Migration `202612061000_null_safe_service_role_and_actor_checks.sql` (rollback in `supabase/rollbacks/`):
 1. `auth.role() is distinct from 'service_role'` in the three billing/usage functions.
 2. NULL-uid rejection and `is distinct from` in revoke_permission_action.
-No grants, ACLs, search_path or owner-level behaviour change. Existing tests set `request.jwt.claim.role='service_role'` before calling these functions.
+3. A `service_role` claim check in api.create_invitation and api.accept_invitation (`trusted_invitation_required`, 42501). accept_invitation becomes plpgsql with the same signature and return type.
+No grants, ACLs, search_path or owner-level behaviour change. Existing tests set `request.jwt.claim.role='service_role'` before calling these functions; phase1_permission_completion.test.sql was the only file that needed a change (service_role claim, `set local role service_role`, one fixture grant on its temp token table).
 
-Behaviour change to know about: a session with no role claim (a bare postgres connection) can no longer call the three billing/usage functions. If a migration script, pg_cron job or operator runbook calls them that way it must set the claim first.
+Behaviour change to know about: a session with no role claim (a bare postgres connection) can no longer call the three billing/usage functions, create_invitation or accept_invitation. If a migration script, pg_cron job or operator runbook calls them that way it must set the claim first.
 
-Test: `supabase/tests/database/null_safe_service_role_checks.test.sql` (16 assertions). Not run locally: no PostgreSQL server is available to me. It runs in the repository's CI on this PR.
+Test: `supabase/tests/database/null_safe_service_role_checks.test.sql` (16 assertions). Run only in the repository's CI (disposable local Supabase); not run on recovera.
