@@ -24,6 +24,7 @@ About 40 bodies were read line by line (all service-role, worker, platform, dele
 | SD-07 | Potential | api.platform_read_company | No permission key. Sub-owner reads every tenant's HSE data. Audited. |
 | SD-08 | Info | api.confirm_evidence | Stub that only raises. |
 | SD-09 | Potential, owner decision | platform_set_tenant_status, platform_set_membership_status, guard_membership_role_change, invitation functions | Sub-owner reach (close tenant, reactivate or end superadmin memberships). |
+| SD-15 | Accepted exception (probe-verified) | api.set_permission_action | Compares `<>` against the actor with no NULL guard, which rule S14 flags. A NULL-uid probe (local PG16, shimmed auth) raised action_decision_not_authorized and wrote nothing, because the phase1_can_manage gate needs a uid. Listed in sd_exc so a change to it is reviewed. |
 | SD-10 to SD-14 | Reclassified safe or internal | review_delegation, revoke_delegation, eligible_default_reviewers, schedule_generate, set_platform_aal2_required, restore_membership_access, role_tenant_restore_blocker, revoke_delegations_on_tenant_suspend, legacy evidence_report_scan and evidence_cleanup_expired | See table. |
 
 ## CI check

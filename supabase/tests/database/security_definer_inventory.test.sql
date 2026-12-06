@@ -4,7 +4,7 @@
 --   * S01/S02 force every SECURITY DEFINER function into the reviewed registry below, with its exact EXECUTE grantee set.
 --     A new function, or a changed grant, fails CI until a reviewer edits this file on purpose.
 --   * S03-S16 are rules over the live catalog and function bodies. Known, documented gaps are listed in sd_exc,
---     each tied to a finding ID in docs/security-definer-audit-2026-12.md. Fixing a gap means deleting its sd_exc row.
+--     each tied to a finding ID in docs/security/security-definer-audit-2026-12.md. Fixing a gap means deleting its sd_exc row.
 -- Limits: the body rules are regular expressions over prosrc. They catch the patterns named in each assertion
 -- text. They do not prove a function safe. A registry row says "reviewed", not "proven".
 -- Regenerate the registry rows with scripts/gen_security_definer_registry.sh after a reviewed change.
@@ -280,7 +280,7 @@ insert into sd_exc(rule,sig,finding) values
 ('S12','api.confirm_evidence(uuid, uuid)','SD-08'),
 ('S13','api.confirm_evidence(uuid, uuid)','SD-08'),
 ('S14','api.revoke_permission_action(uuid, uuid, text)','SD-01'),
-('S14','api.set_permission_action(uuid, uuid, text, text, text, text, uuid, uuid, text, uuid, timestamp with time zone, timestamp with time zone, text)','SD-01b');
+('S14','api.set_permission_action(uuid, uuid, text, text, text, text, uuid, uuid, text, uuid, timestamp with time zone, timestamp with time zone, text)','SD-15');
 
 select extensions.is((select coalesce(array_agg(sd.sig order by sd.sig),'{}'::text[]) from sd where sd.sig not in (select sig from sd_registry)),'{}'::text[],'S01 every SECURITY DEFINER function is in the reviewed registry (a new one fails until it is classified and added)');
 select extensions.is((select coalesce(array_agg(sd.sig||' has ['||sd.grantees||'] registered ['||r.grantees||']' order by sd.sig),'{}'::text[]) from sd join sd_registry r using (sig) where sd.grantees<>r.grantees),'{}'::text[],'S02 the EXECUTE grantee set of every function equals its registered set (no silent grant)');
