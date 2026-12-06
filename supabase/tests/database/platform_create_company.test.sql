@@ -7,7 +7,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-000000000601');
 insert into iam.platform_operators(user_id,operator_role,created_by)
  values('00000000-0000-0000-0000-000000000602','subowner','00000000-0000-0000-0000-000000000601');
-insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: full grant (default-deny model)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' on conflict(user_id,permission_key) do nothing;
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 create temporary table c(id uuid);
 grant insert,select on table pg_temp.c to authenticated;
 select set_config('request.jwt.claim.role','authenticated',true);

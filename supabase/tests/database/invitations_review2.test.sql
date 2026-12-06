@@ -6,7 +6,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
  ('00000000-0000-0000-0000-000000000703','authenticated','authenticated','r2-sa@example.test','',now(),'{}','{}',now(),now());
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-000000000701');
 insert into iam.platform_operators(user_id,operator_role,created_by) values('00000000-0000-0000-0000-000000000702','subowner','00000000-0000-0000-0000-000000000701');
-insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: full grant (default-deny model)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' on conflict(user_id,permission_key) do nothing;
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values('eeeeeeee-eeee-eeee-eeee-eeeeeeee0c01','R2 Co','00000000-0000-0000-0000-000000000701');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
  ('10000000-0000-0000-0000-0000000e0703','eeeeeeee-eeee-eeee-eeee-eeeeeeee0c01','00000000-0000-0000-0000-000000000703','company_superadmin','active','r2-sa@example.test');
