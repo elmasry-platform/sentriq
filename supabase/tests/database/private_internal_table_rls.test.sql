@@ -166,7 +166,7 @@ insert into private.inspection_review_ok values ('00000000-0000-0000-0000-000000
 grant select, insert on private.inspection_review_ok to authenticated;
 set local role authenticated;
 select extensions.is((select count(*)::int from private.inspection_review_ok), 0, 'with a stray SELECT grant, RLS still hides the existing row (owner sees it, authenticated sees 0)');
-select extensions.throws_ok('insert into private.inspection_review_ok values (gen_random_uuid(), 2)', '42501', 'new row violates row-level security policy', 'with a stray INSERT grant, RLS still rejects the write (policy violation, not privilege)');
+select extensions.throws_ok('insert into private.inspection_review_ok values (gen_random_uuid(), 2)', '42501', 'new row violates row-level security policy for table "inspection_review_ok"', 'with a stray INSERT grant, RLS still rejects the write (policy violation, not privilege)');
 reset role;
 select extensions.is((select count(*)::int from private.inspection_review_ok), 1, 'the owner (BYPASSRLS) still sees the row under FORCE RLS');
 revoke all on private.inspection_review_ok from authenticated;
@@ -204,7 +204,7 @@ select extensions.lives_ok($$select pg_temp.run('forward')$$, 're-applying the m
 select extensions.is(pg_temp.grantees('private.schedule_timezones'), array['postgres'], 're-applying the migration removes a stray grant, so the REVOKE is effective and not dead code');
 select extensions.lives_ok($$select pg_temp.run('forward')$$, 'the migration is idempotent');
 create function public.zz_bad_dependent() returns bigint language sql as $f$ select count(*) from private.schedule_timezones $f$;
-select extensions.throws_ok($$select pg_temp.run('forward')$$, 'P0001', 'dependent functions that are not definer-owned', 'the guard aborts when a non-definer function names one of the tables');
+select extensions.throws_like($$select pg_temp.run('forward')$$, 'private table RLS: dependent functions that are not definer-owned%', 'the guard aborts when a non-definer function names one of the tables');
 drop function public.zz_bad_dependent();
 select * from extensions.finish();
 rollback;
