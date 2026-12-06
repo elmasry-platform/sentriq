@@ -94,9 +94,9 @@ reset role;
 -- C8: Subowner (member.permissions) and Owner can remove it
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000009');
 set local role authenticated;
-select extensions.lives_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000005','hse.dashboard.read','default','Subowner clears a company Deny')$$,'C8 a Subowner holding member.permissions can clear it');
+select extensions.throws_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000005','hse.dashboard.read','default','Subowner clears a company Deny')$$,'42501','platform_member_decision_not_authorized','C8 default-deny: a Subowner without an explicit member.permissions grant cannot clear it (was: held it by default-allow)');
 reset role;
-select extensions.ok(not exists(select 1 from iam.member_permission_decisions where membership_id='a2000000-0000-0000-0000-000000000005' and permission_key='hse.dashboard.read' and decision='deny' and status='active'),'C8 the Deny is gone');
+select extensions.ok(exists(select 1 from iam.member_permission_decisions where membership_id='a2000000-0000-0000-0000-000000000005' and permission_key='hse.dashboard.read' and decision='deny' and status='active'),'C8 the Deny is still in place after the refused attempt');
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
 select pg_temp.sa_deny('a0000000-0000-0000-0000-000000000002');
 reset role;
