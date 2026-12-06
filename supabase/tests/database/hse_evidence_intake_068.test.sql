@@ -200,6 +200,16 @@ drop function if exists private.evidence_file_max_bytes();
 drop function if exists private.evidence_inspection_max_bytes();
 drop function if exists private.evidence_max_files();
 drop function if exists private.evidence_allow_unscanned();
+-- 202612050001 (P2-01) policy reads scan_state, so its rollback runs before this 068 rollback: restore the 084 policy text.
+drop policy if exists sentriq_evidence_read on storage.objects;
+create policy sentriq_evidence_read on storage.objects for select to authenticated using (
+  bucket_id='sentriq-hse-evidence' and exists (
+    select 1 from hse.evidence_files e where e.storage_key=storage.objects.name
+      and e.tenant_id=private.path_uuid(split_part(storage.objects.name,'/',1))
+      and e.site_id=private.path_uuid(split_part(storage.objects.name,'/',2))
+      and (e.status='confirmed' or (e.status='pending' and e.uploaded_by=auth.uid()))
+      and (private.can_access_hse(e.tenant_id,'hse.evidence.read',e.site_id,false,e.linked_record_type,e.linked_record_id)
+        or private.can_access_hse(e.tenant_id,'hse.evidence.upload',e.site_id,false,e.linked_record_type,e.linked_record_id))));
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files drop constraint if exists evidence_sha256_check;
 alter table hse.evidence_files drop constraint if exists evidence_original_sha256_check;
