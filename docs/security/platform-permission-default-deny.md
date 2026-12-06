@@ -39,7 +39,7 @@ No Backend code in `sentriq_backend` main (ac164c5) calls any of these RPCs (gre
 Any UI that calls them from the Owner/Operators console is outside the two repositories reviewed: not verified.
 
 ## Regression surface checked
-Every function in `api`/`private` that references `platform_permission_allowed` (live catalog, 36 functions): all use
+Every function in `api`/`private` that references `platform_permission_allowed` (live catalog, 31 functions): all use
 catalog keys that exist today, so none becomes unreachable for the Owner. For a Sub-owner holding exactly the 14
 current grants the only behaviour change is the five rows above.
 `api.my_platform_permissions` and `api.platform_subowner_permissions` call the same function, so the UI shows the
