@@ -1,6 +1,6 @@
 # Database Migrations & Schema Conventions (`sentriq`)
 
-- **Baseline on `main` (`2ee2f8d`)**: `113` migrations (`supabase/migrations/`), ending at `202612040004_draft_inspection_visibility_rls_and_views.sql`, with reversible `.rollback.sql` scripts and `78` pgTAP suites (`supabase/tests/database/`).
+- **Baseline on `main` (`2ee2f8d`)**: `116` migrations (`supabase/migrations/`), ending at `202612040004_hse_draft_confidentiality_children.sql`, with reversible `.rollback.sql` scripts (`59` rollback files) and `78` pgTAP suites (`supabase/tests/database/`, rising to `79` / `4057`+ assertions on PR #45 with `120` migrations).
 - **Strict Prefix Ordering (`scripts/check_latest_migration.sh`, `scripts/check_database_contract.ps1`)**:
   - Migration prefixes must be unique and sort monotonically by both version and filename string (`12` vs `14` digits matters).
   - Unblocked open PR slot allocations ahead of Owner-locked `20261206*` PRs (`#41`–`#43`):
