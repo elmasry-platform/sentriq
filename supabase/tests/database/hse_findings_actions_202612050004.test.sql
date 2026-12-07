@@ -188,9 +188,9 @@ insert into hse.findings(id,tenant_id,site_id,inspection_id,question_id,title,de
  ('f5700000-0000-0000-0000-000000000099','f5100000-0000-0000-0000-00000000000a','f5300000-0000-0000-0000-0000000000a1','f5600000-0000-0000-0000-000000000002','q1','Secret Draft Finding','Hidden','high','open','f5000000-0000-0000-0000-000000000004');
 set local session_replication_role = origin;
 
-create temporary table fa_state(act1 uuid, act2 uuid) on commit drop;
+create temporary table fa_state(act1 uuid, act2 uuid, find2 uuid) on commit drop;
 grant select,insert,update on table pg_temp.fa_state to authenticated;
-insert into pg_temp.fa_state values (null, null);
+insert into pg_temp.fa_state values (null, null, null);
 
 -- 1) Inspector submits inspection -> inspection_derive_findings fires
 reset role; select set_config('request.jwt.claim.sub','f5000000-0000-0000-0000-000000000004',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -200,6 +200,7 @@ select extensions.is((select string_agg(question_id||':'||priority||':'||coalesc
 
 reset role;
 select extensions.is(private.derive_inspection_findings('f5100000-0000-0000-0000-00000000000a','f5600000-0000-0000-0000-000000000001','f5000000-0000-0000-0000-000000000004'),0,'FA04 derive_inspection_findings is idempotent when called again');
+update pg_temp.fa_state set find2 = (select id from hse.findings where inspection_id='f5600000-0000-0000-0000-000000000001' and question_id='q2');
 
 -- 2) Manager tests draft finding denial & api.action_create + iam.task_assignments sync
 select set_config('request.jwt.claim.sub','f5000000-0000-0000-0000-000000000009',true); select set_config('request.jwt.claims','',true); set local role authenticated;
@@ -211,10 +212,10 @@ select extensions.is((select count(*)::int from iam.task_assignments where tenan
 
 -- 3) F-DB-04 regression: emp_b (tenant-scoped update_assigned) cannot mutate emp_a's action OR probe revision
 select set_config('request.jwt.claim.sub','f5000000-0000-0000-0000-000000000006',true); select set_config('request.jwt.claims','',true); set local role authenticated;
-select extensions.throws_ok($$select api.action_create('f5100000-0000-0000-0000-00000000000a',(select id from hse.findings where inspection_id='f5600000-0000-0000-0000-000000000001' and question_id='q2'),'f5200000-0000-0000-0000-000000000006')$$,'42501','action_manage_not_permitted','FA09 non-manager cannot call api.action_create');
+select extensions.throws_ok($$select api.action_create('f5100000-0000-0000-0000-00000000000a',(select find2 from pg_temp.fa_state),'f5200000-0000-0000-0000-000000000006')$$,'42501','action_manage_not_permitted','FA09 non-manager cannot call api.action_create');
 select extensions.throws_ok($$select api.action_update('f5100000-0000-0000-0000-00000000000a',(select act1 from pg_temp.fa_state),999,'in_progress')$$,'42501','insufficient_privilege','FA10 tenant-scoped update_assigned rejects non-owner BEFORE revision check (no revision oracle)');
 select extensions.throws_ok($$select api.action_update('f5100000-0000-0000-0000-00000000000a',(select act1 from pg_temp.fa_state),1,'in_progress')$$,'42501','insufficient_privilege','FA11 tenant-scoped update_assigned cannot move another members action even with matching revision');
-select extensions.throws_ok($$select api.action_update('f5100000-0000-0000-0000-00000000000a',(select id from hse.findings where id='f5700000-0000-0000-0000-000000000099'),1,'in_progress')$$,'22023','action_not_found','FA12 non-existent action returns action_not_found');
+select extensions.throws_ok($$select api.action_update('f5100000-0000-0000-0000-00000000000a','f5700000-0000-0000-0000-000000000099'::uuid,1,'in_progress')$$,'22023','action_not_found','FA12 non-existent action returns action_not_found');
 
 -- 4) emp_c (tenant-scoped update_assigned ONLY, no read) cannot comment on emp_a's action
 reset role; select set_config('request.jwt.claim.sub','f5000000-0000-0000-0000-000000000007',true); select set_config('request.jwt.claims','',true); set local role authenticated;
