@@ -157,7 +157,8 @@ end $f$;
 -- Internal only: reachable through the submit trigger and through an operator backfill, not from a client.
 revoke all on function private.derive_inspection_findings(uuid, uuid, uuid) from public, anon, service_role, authenticated;
 
--- The trigger: a transition into Submitted (from Draft or from Returned) derives the findings.
+-- The trigger: a transition out of Draft or Returned into Submitted (or Approved directly when
+-- reviewStages = 0 bypasses intermediate review stages) derives the findings.
 create or replace function private.derive_findings_on_submit()
 returns trigger language plpgsql security definer set search_path = '' as $f$
 begin
@@ -170,7 +171,7 @@ drop trigger if exists inspection_derive_findings on hse.inspections;
 create trigger inspection_derive_findings
   after update of status on hse.inspections
   for each row
-  when (old.status in ('draft', 'returned') and new.status = 'submitted')
+  when (old.status in ('draft', 'returned') and new.status in ('submitted', 'approved'))
   execute function private.derive_findings_on_submit();
 
 -- ---------------------------------------------------------------------------------------------------

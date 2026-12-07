@@ -6,7 +6,7 @@
 begin;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
-select extensions.plan(37);
+select extensions.plan(38);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('f5000000-0000-0000-0000-000000000001','authenticated','authenticated','fa-owner@example.test',now(),'{}','{}',now(),now()),
@@ -123,10 +123,11 @@ join iam.role_versions rv on rv.role_id=r.id and rv.version_no=1
 join iam.memberships m on m.tenant_id=r.tenant_id and m.email='fa-'||substr(r.role_key,4)||'@example.test'
 where r.tenant_id='f5100000-0000-0000-0000-00000000000a' and r.role_key like 'fa\_%';
 
--- Grant company_admin (ca_mem) actions.read at site A
+-- Grant company_admin (ca_mem) actions.read and explicit independent final_reviewer at site A
 select set_config('sentriq.migration_runner','on',true);
 insert into iam.member_permission_decisions(tenant_id,membership_id,permission_key,decision,scope_kind,site_id,can_read,can_write,granted_by,reason) values
- ('f5100000-0000-0000-0000-00000000000a','f5200000-0000-0000-0000-000000000003','hse.actions.read','allow','site','f5300000-0000-0000-0000-0000000000a1',true,false,'f5000000-0000-0000-0000-000000000001','FA CA fixture');
+ ('f5100000-0000-0000-0000-00000000000a','f5200000-0000-0000-0000-000000000003','hse.actions.read','allow','site','f5300000-0000-0000-0000-0000000000a1',true,false,'f5000000-0000-0000-0000-000000000001','FA CA fixture'),
+ ('f5100000-0000-0000-0000-00000000000a','f5200000-0000-0000-0000-000000000003','hse.inspections.review.final_reviewer','allow','site','f5300000-0000-0000-0000-0000000000a1',true,true,'f5000000-0000-0000-0000-000000000001','FA default reviewer fixture');
 select set_config('sentriq.migration_runner','off',true);
 
 -- Form template, version, draft inspection to submit, and confidential draft inspection
@@ -285,6 +286,25 @@ select extensions.is(
   ||':'||(select count(*)::int from api.report_actions('f5100000-0000-0000-0000-00000000000a')),
   '3:2',
   'FA37 report_findings and report_actions respect draft confidentiality and return matching counts');
+
+-- 10) reviewStages = 0 submit path auto-approves cleanly and still fires inspection_derive_findings
+reset role;
+set local session_replication_role = replica;
+insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by) values
+ ('f5500000-0000-0000-0000-000000000002','f5100000-0000-0000-0000-00000000000a','f5400000-0000-0000-0000-000000000001',2,
+  $${"definition":{"reviewStages":0,"questions":[{"id":"q1","type":"single_select","title":{"en":"Zero-stage Gate"},"config":{"choices":[{"id":"c_bad","label":{"en":"Defect found"},"finding":true,"score":50}]}}]}}$$::jsonb,
+  'f5000000-0000-0000-0000-000000000001');
+insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id,status,answers,revision,current_stage,submitted_at) values
+ ('f5600000-0000-0000-0000-000000000003','f5100000-0000-0000-0000-00000000000a','f5300000-0000-0000-0000-0000000000a1','f5400000-0000-0000-0000-000000000001','f5500000-0000-0000-0000-000000000002','Zero-Stage Walk','f5200000-0000-0000-0000-000000000004','draft',
+  '[{"questionId":"q1","value":"c_bad"}]'::jsonb,1,null,null);
+set local session_replication_role = origin;
+select set_config('request.jwt.claim.sub','f5000000-0000-0000-0000-000000000004',true); select set_config('request.jwt.claims','',true); set local role authenticated;
+update hse.inspections set status='submitted', revision=revision+1 where id='f5600000-0000-0000-0000-000000000003';
+reset role;
+select extensions.is(
+  (select i.status||':'||(select count(*)::int from hse.findings f where f.inspection_id=i.id) from hse.inspections i where i.id='f5600000-0000-0000-0000-000000000003'),
+  'approved:1',
+  'FA38 reviewStages=0 submit transitions directly to approved and still derives findings');
 
 select * from extensions.finish();
 rollback;
