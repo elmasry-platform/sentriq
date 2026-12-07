@@ -6,7 +6,7 @@ grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- Match real Supabase: the API roles hold table privileges on storage.objects, so denials below come from RLS, not from privileges.
 grant select,insert,update,delete on storage.objects to anon, authenticated, service_role;
-select extensions.plan(23);
+select extensions.plan(36);
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009c1','authenticated','authenticated','ev-owner@example.test','',now(),'{}','{}',now(),now()),
  ('00000000-0000-0000-0000-0000000009c2','authenticated','authenticated','ev-up-a@example.test','',now(),'{}','{}',now(),now()),
@@ -57,13 +57,23 @@ insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_recor
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-new.png','r.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','rejected'),
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9b000000-0000-0000-0000-00000000000b/93000000-0000-0000-0000-0000000000b1/wrongpath.png','w.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','pending'),
  ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/reader-own.png','ro.png','image/png',10,'00000000-0000-0000-0000-0000000009c3','pending');
+-- P2-01 fixtures. Confirmed rows are scanned clean (a confirmed + not_scanned row is no longer readable through Storage).
+update hse.evidence_files set scan_state='clean' where storage_key in ('9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed-new.png');
+insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status,scan_state) values
+ ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png','i.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','confirmed','infected'),
+ ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png','u.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','confirmed','not_scanned'),
+ ('9a000000-0000-0000-0000-00000000000a','93000000-0000-0000-0000-0000000000a1','finding','97000000-0000-0000-0000-0000000000a1','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png','rs.png','image/png',10,'00000000-0000-0000-0000-0000000009c2','rejected','infected');
 insert into storage.buckets(id,name,public) values ('sentriq-hse-evidence','sentriq-hse-evidence',false) on conflict do nothing;
 insert into storage.objects(bucket_id,name,owner) values
- ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png','00000000-0000-0000-0000-0000000009c2'),('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png','00000000-0000-0000-0000-0000000009c2');
+ ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png','00000000-0000-0000-0000-0000000009c2'),('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png','00000000-0000-0000-0000-0000000009c2'),
+ ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png','00000000-0000-0000-0000-0000000009c2'),
+ ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png','00000000-0000-0000-0000-0000000009c2'),
+ ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png','00000000-0000-0000-0000-0000000009c2'),
+ ('sentriq-hse-evidence','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/orphan-no-row.png','00000000-0000-0000-0000-0000000009c2');
 set local session_replication_role = origin;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
 set local role authenticated;
-select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),1,'E01 uploader reads own pending object');
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),0,'E01 uploader can NOT read own pending object (P2-01: no signed URL for a pending file)');
 select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png'),1,'E02 uploader reads a confirmed object');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true);
 select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png'),1,'E03 reader with hse.evidence.read sees a confirmed object');
@@ -92,6 +102,42 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2'
 select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.cmd in ('DELETE','ALL') and p.policyname not like 'sentriq_evidence_worker%' and not coalesce(p.qual ~ '^\(bucket_id = ''[^'']+''::text\)$' and p.qual not ilike '%sentriq-hse-evidence%' and (p.with_check is null or (p.with_check ~ '^\(bucket_id = ''[^'']+''::text\)$' and p.with_check not ilike '%sentriq-hse-evidence%')), false)),0,'E18 catalog: every DELETE or ALL policy on storage.objects is limited to one other bucket; a broad delete policy would also cover the evidence bucket (Storage API deletes go through policies)');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true);
 select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.policyname in ('sentriq_evidence_read','sentriq_evidence_upload') and p.cmd in ('SELECT','INSERT')),2,'E19 catalog positive control: the two evidence policies exist, one SELECT and one INSERT, so E18 is looking at the right table');
+-- P2-01: every non-readable state, for the uploader and for a reader (both hold a read-capable key), plus a flip control and a catalog guard.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png'),0,'E23 uploader cannot read a confirmed + infected object');
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png'),0,'E24 uploader cannot read a confirmed + not_scanned object (private.evidence_allow_unscanned() is false)');
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png'),0,'E25 uploader cannot read a rejected object');
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/orphan-no-row.png'),0,'E26 an object with no evidence row is unreadable');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png')+(select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png')+(select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png')+(select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/orphan-no-row.png'),0,'E27 reader with hse.evidence.read cannot read infected, not_scanned, rejected or orphan objects');
+reset role;
+-- Flip control: the SAME object and the SAME users, only the evidence row changes. This proves the row state is what decides visibility (E01, E04 and E06 alone would also be 0 if the policy denied everything).
+set local session_replication_role = replica;
+update hse.evidence_files set status='confirmed', scan_state='clean' where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png';
+set local session_replication_role = origin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),1,'E28 flip control: the object E01 could not read is readable by the uploader once its row is confirmed + clean');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c3',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),1,'E29 flip control: the reader (E04) sees it once confirmed + clean');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c4',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),0,'E30 flip control: tenant B (E06) still cannot see it once confirmed + clean, so tenant scope is what denies it');
+reset role;
+set local session_replication_role = replica;
+update hse.evidence_files set scan_state='infected' where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png';
+set local session_replication_role = origin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c2',true);
+select extensions.is((select count(*)::int from storage.objects where name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png'),0,'E31 flip control: confirmed + infected is unreadable again');
+reset role;
+set local session_replication_role = replica;
+update hse.evidence_files set scan_state='clean', status='pending' where storage_key='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png';
+set local session_replication_role = origin;
+select extensions.is((select has_function_privilege('authenticated','private.evidence_allow_unscanned()','EXECUTE')),false,'E35 authenticated has no EXECUTE on private.evidence_allow_unscanned, which is why the policy must not call it (E02/E03 would fail with 42501 if it did)');
+-- Catalog guards: every policy that can SELECT from storage.objects, and its type.
+select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.cmd in ('SELECT','ALL') and p.permissive<>'PERMISSIVE'),0,'E32 no RESTRICTIVE SELECT policy exists on storage.objects (so the permissive set below is the whole read story)');
+select extensions.is((select array_agg(p.policyname::text order by p.policyname) from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.cmd in ('SELECT','ALL') and (p.qual ilike '%sentriq-hse-evidence%' or p.qual ilike '%sentriq-hse-quarantine%' or p.qual is null or p.qual !~ $re$^\(bucket_id = '[^']+'::text\)$$re$ or p.policyname like 'sentriq_%')),array['sentriq_evidence_read','sentriq_evidence_read_reviewer','sentriq_evidence_worker_read']::text[],'E33 the only SELECT-capable policies that can match the evidence or quarantine bucket are the user, reviewer and worker policies. A new permissive SELECT policy would reopen pending reads');
+select extensions.is((select count(*)::int from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.policyname='sentriq_evidence_read' and p.roles=array['authenticated']::name[] and p.qual like '%''confirmed''%' and p.qual like '%''clean''%' and p.qual not like '%pending%' and p.qual not like '%evidence_allow_unscanned%'),1,'E34 catalog: sentriq_evidence_read is for authenticated, requires confirmed and clean, no longer mentions pending, and does not call evidence_allow_unscanned (authenticated has no EXECUTE on it)');
 reset role;
 set local role anon;
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-evidence'),0,'E16a anon sees 0 evidence objects through RLS (privilege exists, 2 fixture objects incl. a confirmed one are hidden)');
@@ -100,6 +146,6 @@ reset role;
 select extensions.ok((select relrowsecurity from pg_class where oid='storage.objects'::regclass),'E22 RLS is enabled on storage.objects (the denials above depend on it)');
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-evidence' and name='9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png'),1,'E20 fixture integrity: the confirmed fixture object exists, so the read checks used a real object (the delete path itself cannot be exercised, real Supabase blocks direct DELETE on storage.objects)');
 select extensions.is((select count(*)::int from storage.objects where bucket_id='sentriq-hse-evidence' and name like '%x'),0,'E21 E15 post-check: no evidence object name was changed by the rename attempt');
-select extensions.is((select count(*)::int from storage.objects where name like '9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/%'),3,'E17 after all attempts only the permitted upload was added (2 fixture objects + 1)');
+select extensions.is((select array_agg(name::text order by name) from storage.objects where name like '9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/%'),array['9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/confirmed.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/infected.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/orphan-no-row.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-new.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/pending-seen.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/rejected-seen.png','9a000000-0000-0000-0000-00000000000a/93000000-0000-0000-0000-0000000000a1/unscanned.png']::text[],'E17 after all attempts the objects under the test prefix are exactly the 6 fixture objects plus the one permitted upload (E07); nothing else was added, none removed');
 select * from extensions.finish();
 rollback;
