@@ -58,7 +58,7 @@ as $$
                'id', r.id, 'title', r.title, 'status', r.status, 'site', r.site,
                'submittedAt', r.submitted_at, 'inspectorName', r.inspector_name) order by r.submitted_at desc), '[]'::jsonb)
         from (select i.id, i.title, i.status, coalesce(st.name, '') as site, i.submitted_at,
-                     private.actor_display_name(null, i.inspector_membership_id) as inspector_name
+                     private.actor_display_name(i.tenant_id, null, i.inspector_membership_id) as inspector_name
                 from hse.inspections i
                 left join core.sites st on st.id = i.site_id
                where i.tenant_id = p_tenant_id
@@ -137,7 +137,7 @@ as $$
   select a.id,
          coalesce(st.name, '') as site,
          a.title,
-         coalesce(private.actor_display_name(null, a.owner_membership_id), '') as owner_name,
+         coalesce(private.actor_display_name(a.tenant_id, null, a.owner_membership_id), '') as owner_name,
          a.priority,
          a.status,
          coalesce(a.closure_due_at, a.plan_due_at, a.response_due_at) as due_at,

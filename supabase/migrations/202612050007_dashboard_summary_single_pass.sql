@@ -1,6 +1,6 @@
 -- The dashboard counts, computed once per table.
 --
--- 202612060003 built the summary from one subquery per figure: eight scans of three small tables. Each scan runs
+-- 202612050006 built the summary from one subquery per figure: eight scans of three small tables. Each scan runs
 -- the caller's row-level policies, and those policies call private.can_access_hse up to five times per row, so a
 -- caller with no HSE capability paid that cost eight times over and the read could outlast the Backend's database
 -- timeout. This version scans each table once and derives every figure from that one pass. The numbers are the
@@ -46,7 +46,7 @@ as $$
   ),
   recent as (
     select i.id, i.title, i.status, coalesce(st.name, '') as site, i.submitted_at,
-           private.actor_display_name(null, i.inspector_membership_id) as inspector_name
+           private.actor_display_name(i.tenant_id, null, i.inspector_membership_id) as inspector_name
       from hse.inspections i
       left join core.sites st on st.id = i.site_id
      where i.tenant_id = p_tenant_id

@@ -11,4 +11,4 @@ select id,
 
 grant select on api.v_action_updates to authenticated;
 
-drop function if exists private.actor_display_name(uuid, uuid);
+drop function if exists private.actor_display_name(uuid, uuid, uuid);

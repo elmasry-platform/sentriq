@@ -1,4 +1,4 @@
--- 202612060001 hse_findings_derivation_and_action_api.
+-- 202612050004 hse_findings_derivation_and_action_api.
 -- Two gaps closed, both inside the model that already exists. No new permission name, no new table,
 -- no change to what a form definition means.
 --
@@ -21,19 +21,18 @@
 -- 2) Corrective actions API. hse.corrective_actions, its RLS policies, private.guard_action_update,
 --    private.record_action_status and api.v_actions all existed with no way to reach them: writes can
 --    only go through the api schema, and no api function created or moved an action. This adds three,
---    so the loop exists end to end:
---      api.action_create   - creates an action on a finding (needs hse.actions.manage, the same key
---                            the insert policy requires) and marks the finding action_created when the
---                            caller may also manage findings.
---      api.action_update   - moves status / owner / due dates under an expected-revision guard. Who may
---                            make which transition is decided by private.guard_action_update, unchanged:
---                            hse.actions.manage moves anything, hse.actions.update_assigned moves only
---                            open -> in_progress -> closure_requested (and back), hse.actions.close_review
---                            closes or returns a closure_requested action.
---      api.action_comment  - appends a note to hse.action_updates at the action's current status.
---    Status history and audit keep coming from the existing triggers; nothing here writes either by hand.
+--    plus task_assignments sync and assignee-ownership/history-read remediation:
+--      api.action_create   - creates an action on a readable finding, syncs iam.task_assignments for
+--                            assigned_task owners, and marks the finding action_created when permitted.
+--      api.action_update   - checks draft confidentiality & write privilege BEFORE expected-revision
+--                            (preventing revision/existence oracle), enforces assignee ownership in
+--                            private.guard_action_update, and syncs iam.task_assignments on reassign.
+--      api.action_comment  - appends a note to hse.action_updates respecting draft confidentiality and
+--                            owner-matching update_assigned.
+--    updates_read on hse.action_updates also grants read visibility to hse.actions.manage and
+--    hse.actions.close_review (matching api.action_comment).
 --
--- Rollback: supabase/rollbacks/202612060001_hse_findings_derivation_and_action_api.rollback.sql
+-- Rollback: supabase/rollbacks/202612050004_hse_findings_derivation_and_action_api.rollback.sql
 
 -- ---------------------------------------------------------------------------------------------------
 -- 1) Findings derivation
@@ -94,7 +93,7 @@ revoke all on function private.insert_derived_finding(uuid, uuid, uuid, text, te
 create or replace function private.derive_inspection_findings(p_tenant_id uuid, p_inspection_id uuid, p_actor uuid default null)
 returns integer language plpgsql security definer set search_path = '' as $f$
 declare
-  i hse.inspections; v_def jsonb; v_actor uuid; v_made integer := 0; v_n integer;
+  i hse.inspections; v_def jsonb; v_actor uuid; v_made integer := 0;
   a jsonb; q jsonb; c jsonb; v_qid text; v_type text; v_title text; v_choice_id text; v_desc text; v_pri text;
 begin
   select * into i from hse.inspections x where x.tenant_id = p_tenant_id and x.id = p_inspection_id;
@@ -165,7 +164,7 @@ begin
   perform private.derive_inspection_findings(new.tenant_id, new.id, auth.uid());
   return new;
 end $f$;
-revoke all on function private.derive_findings_on_submit() from public, anon, service_role;
+revoke all on function private.derive_findings_on_submit() from public, anon, authenticated, service_role;
 
 drop trigger if exists inspection_derive_findings on hse.inspections;
 create trigger inspection_derive_findings
@@ -177,6 +176,51 @@ create trigger inspection_derive_findings
 -- ---------------------------------------------------------------------------------------------------
 -- 2) Corrective actions API
 -- ---------------------------------------------------------------------------------------------------
+
+-- Reuses the before-update trigger guard so an employee with hse.actions.update_assigned can only
+-- mutate an action currently owned by their membership (not another assignee's action).
+create or replace function private.guard_action_update() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare v_manage boolean; v_assigned boolean; v_closure boolean;
+begin
+  v_manage := private.can_access_hse(old.tenant_id, 'hse.actions.manage', old.site_id, true);
+  if v_manage then return new; end if;
+  v_closure := private.can_access_hse(old.tenant_id, 'hse.actions.close_review', old.site_id, true);
+  v_assigned := coalesce(old.owner_membership_id = private.current_membership_id(old.tenant_id), false)
+                and private.can_access_hse(old.tenant_id, 'hse.actions.update_assigned', old.site_id, true, 'action', old.id);
+  if v_closure and old.status = 'closure_requested' and new.status in ('closed', 'in_progress') then
+    if (to_jsonb(new) - array['status', 'revision', 'updated_at']) is distinct from (to_jsonb(old) - array['status', 'revision', 'updated_at']) then
+      raise exception 'closure reviewers can only approve or return closure' using errcode = '42501';
+    end if;
+  elsif v_assigned then
+    if (to_jsonb(new) - array['status', 'revision', 'updated_at']) is distinct from (to_jsonb(old) - array['status', 'revision', 'updated_at'])
+      or not ((old.status = 'open' and new.status = 'in_progress')
+        or (old.status = 'in_progress' and new.status = 'closure_requested')
+        or (old.status = 'closure_requested' and new.status = 'in_progress') or new.status = old.status) then
+      raise exception 'assigned action fields or transition are restricted' using errcode = '42501';
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function private.guard_action_update() from public, anon, authenticated, service_role;
+
+-- Action history rows must be readable by action managers and closure reviewers as well as readers and
+-- the current assignee (matching api.action_comment and actions_read; draft confidentiality still applies
+-- via the restrictive action_updates_draft_confidentiality policy).
+drop policy if exists updates_read on hse.action_updates;
+create policy updates_read on hse.action_updates for select to authenticated using (
+  exists (
+    select 1
+      from hse.corrective_actions a
+     where a.tenant_id = action_updates.tenant_id
+       and a.id = action_updates.action_id
+       and (private.can_access_hse(action_updates.tenant_id, 'hse.actions.read', a.site_id, false, 'action', a.id)
+         or private.can_access_hse(action_updates.tenant_id, 'hse.actions.manage', a.site_id, false, 'action', a.id)
+         or private.can_access_hse(action_updates.tenant_id, 'hse.actions.close_review', a.site_id, false, 'action', a.id)
+         or (coalesce(a.owner_membership_id = private.current_membership_id(action_updates.tenant_id), false)
+             and private.can_access_hse(action_updates.tenant_id, 'hse.actions.update_assigned', a.site_id, false, 'action', a.id)))));
 
 -- Creates an action on a finding. The finding supplies site, inspection and the default text, so an
 -- action can never point at a finding of another tenant, site or inspection (the composite foreign
@@ -196,7 +240,8 @@ declare f hse.findings; v_id uuid; v_title text; v_priority text;
 begin
   if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   select * into f from hse.findings x where x.tenant_id = p_tenant_id and x.id = p_finding_id;
-  if f.id is null then raise exception 'finding_not_found' using errcode = '22023'; end if;
+  if f.id is null or not private.draft_inspection_readable(p_tenant_id, f.inspection_id) then
+    raise exception 'finding_not_found' using errcode = '22023'; end if;
   if not private.can_access_hse(p_tenant_id, 'hse.actions.manage', f.site_id, true) then
     raise exception 'action_manage_not_permitted' using errcode = '42501'; end if;
   if p_owner_membership_id is null or not exists (
@@ -213,6 +258,12 @@ begin
     left(coalesce(p_description, f.description), 4000), p_owner_membership_id, v_priority,
     p_response_due_at, p_plan_due_at, p_closure_due_at, auth.uid())
   returning id into v_id;
+
+  if f.site_id is not null then
+    insert into iam.task_assignments(tenant_id, membership_id, task_kind, task_id, site_id, assigned_by, active)
+    values (p_tenant_id, p_owner_membership_id, 'action', v_id, f.site_id, auth.uid(), true)
+    on conflict (tenant_id, membership_id, task_kind, task_id) do update set active = true;
+  end if;
 
   -- The finding records that an action exists on it, when the caller may manage findings at all.
   if private.can_access_hse(p_tenant_id, 'hse.findings.manage', f.site_id, true) then
@@ -243,7 +294,13 @@ begin
   if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   select * into a from hse.corrective_actions x
     where x.tenant_id = p_tenant_id and x.id = p_action_id for update;
-  if a.id is null then raise exception 'action_not_found' using errcode = '22023'; end if;
+  if a.id is null or not private.draft_inspection_readable(p_tenant_id, a.inspection_id) then
+    raise exception 'action_not_found' using errcode = '22023'; end if;
+  if not (private.can_access_hse(p_tenant_id, 'hse.actions.manage', a.site_id, true)
+       or private.can_access_hse(p_tenant_id, 'hse.actions.close_review', a.site_id, true)
+       or (coalesce(a.owner_membership_id = private.current_membership_id(p_tenant_id), false)
+           and private.can_access_hse(p_tenant_id, 'hse.actions.update_assigned', a.site_id, true, 'action', a.id))) then
+    raise exception 'insufficient_privilege' using errcode = '42501'; end if;
   if p_expected_revision is null or p_expected_revision <> a.revision then
     raise exception 'action_revision_conflict' using errcode = 'SY001'; end if;
   if p_status is not null and p_status not in ('open', 'in_progress', 'closure_requested', 'closed') then
@@ -263,24 +320,41 @@ begin
    where x.tenant_id = p_tenant_id and x.id = p_action_id
   returning x.revision into v_rev;
 
+  if p_owner_membership_id is not null and p_owner_membership_id is distinct from a.owner_membership_id then
+    update iam.task_assignments
+       set active = false
+     where tenant_id = p_tenant_id
+       and task_kind = 'action'
+       and task_id = p_action_id
+       and active
+       and membership_id is distinct from p_owner_membership_id;
+    if a.site_id is not null then
+      insert into iam.task_assignments(tenant_id, membership_id, task_kind, task_id, site_id, assigned_by, active)
+      values (p_tenant_id, p_owner_membership_id, 'action', p_action_id, a.site_id, auth.uid(), true)
+      on conflict (tenant_id, membership_id, task_kind, task_id) do update set active = true;
+    end if;
+  end if;
+
   return v_rev;
 end $f$;
 revoke all on function api.action_update(uuid, uuid, integer, text, uuid, timestamptz, timestamptz, timestamptz) from public, anon, service_role;
 grant execute on function api.action_update(uuid, uuid, integer, text, uuid, timestamptz, timestamptz, timestamptz) to authenticated;
 
 -- Appends a note to the action's history at its current status. Readable by anyone who can read the
--- action (hse.actions.read, .manage, .update_assigned or .close_review at its site).
+-- action (hse.actions.read, .manage, .close_review, or the current assignee with .update_assigned).
 create or replace function api.action_comment(p_tenant_id uuid, p_action_id uuid, p_comment text)
 returns uuid language plpgsql security definer set search_path = '' as $f$
 declare a hse.corrective_actions; v_id uuid;
 begin
   if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   select * into a from hse.corrective_actions x where x.tenant_id = p_tenant_id and x.id = p_action_id;
-  if a.id is null then raise exception 'action_not_found' using errcode = '22023'; end if;
-  if not (private.can_access_hse(p_tenant_id, 'hse.actions.read', a.site_id, false)
-       or private.can_access_hse(p_tenant_id, 'hse.actions.manage', a.site_id, false)
-       or private.can_access_hse(p_tenant_id, 'hse.actions.update_assigned', a.site_id, false, 'action', a.id)
-       or private.can_access_hse(p_tenant_id, 'hse.actions.close_review', a.site_id, false)) then
+  if a.id is null or not private.draft_inspection_readable(p_tenant_id, a.inspection_id) then
+    raise exception 'action_not_found' using errcode = '22023'; end if;
+  if not (private.can_access_hse(p_tenant_id, 'hse.actions.read', a.site_id, false, 'action', a.id)
+       or private.can_access_hse(p_tenant_id, 'hse.actions.manage', a.site_id, false, 'action', a.id)
+       or private.can_access_hse(p_tenant_id, 'hse.actions.close_review', a.site_id, false, 'action', a.id)
+       or (coalesce(a.owner_membership_id = private.current_membership_id(p_tenant_id), false)
+           and private.can_access_hse(p_tenant_id, 'hse.actions.update_assigned', a.site_id, false, 'action', a.id))) then
     raise exception 'action_read_not_permitted' using errcode = '42501'; end if;
   if p_comment is null or length(btrim(p_comment)) not between 1 and 2000 then
     raise exception 'action_comment_invalid' using errcode = '22023'; end if;
