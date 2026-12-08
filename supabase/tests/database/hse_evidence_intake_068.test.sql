@@ -3,6 +3,16 @@
 begin;
 -- Undo the 202612040003 policy first: it reads evidence_files.inspection_id, which this pre-068 state drops (it is a policy only, no data; transaction-local).
 drop policy if exists evidence_files_draft_confidentiality on hse.evidence_files;
+-- Undo 202612050001 (P2-01) first: its policy reads hse.evidence_files.scan_state, so it blocks the scan_state column drop below. Same statement as its rollback file.
+drop policy if exists sentriq_evidence_read on storage.objects;
+create policy sentriq_evidence_read on storage.objects for select to authenticated using (
+  bucket_id='sentriq-hse-evidence' and exists (
+    select 1 from hse.evidence_files e where e.storage_key=storage.objects.name
+      and e.tenant_id=private.path_uuid(split_part(storage.objects.name,'/',1))
+      and e.site_id=private.path_uuid(split_part(storage.objects.name,'/',2))
+      and (e.status='confirmed' or (e.status='pending' and e.uploaded_by=auth.uid()))
+      and (private.can_access_hse(e.tenant_id,'hse.evidence.read',e.site_id,false,e.linked_record_type,e.linked_record_id)
+        or private.can_access_hse(e.tenant_id,'hse.evidence.upload',e.site_id,false,e.linked_record_type,e.linked_record_id))));
 -- Undo the 084 and 085 objects first (this test embeds the 068 state). Same statements as the 084 and 085 rollback files, without the role drop.
 drop function if exists api.evidence_worker_cleanup_done(uuid[]);
 drop function if exists api.evidence_worker_quarantine_done(uuid[]);
