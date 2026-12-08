@@ -365,6 +365,21 @@ foreach ($pair in $pairs064) {
     if ($blk.Groups[1].Value -ne $want064) { throw "DRIFT: an embedded 064 $($pair.Name) copy in hse_form_rpc_fixups_064.test.sql differs from $($pair.File)." }
   }
 }
+# Drift guard for the 202612050002 copies embedded in the pgTAP test (same rule as scripts/check_private_rls_embed.sh: migration and rollback; line endings normalized for the Windows runner).
+$tPrivRls = ((Get-Content -Raw (Join-Path $root 'supabase/tests/database/private_internal_table_rls.test.sql')) -replace "`r`n", "`n")
+$pairsPrivRls = @(
+  @{ Name = 'private RLS migration'; File = 'supabase/migrations/202612050002_private_internal_table_rls.sql'; Begin = '-- BEGIN EMBEDDED RLS 202612050002'; End = '-- END EMBEDDED RLS 202612050002' },
+  @{ Name = 'private RLS rollback'; File = 'supabase/rollbacks/202612050002_private_internal_table_rls.rollback.sql'; Begin = '-- BEGIN EMBEDDED RLS 202612050002 ROLLBACK'; End = '-- END EMBEDDED RLS 202612050002 ROLLBACK' }
+)
+foreach ($pair in $pairsPrivRls) {
+  $wantPrivRls = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $rxPrivRls = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
+  $blocksPrivRls = [regex]::Matches($tPrivRls, $rxPrivRls)
+  if ($blocksPrivRls.Count -lt 1) { throw "No embedded $($pair.Name) block found in private_internal_table_rls.test.sql." }
+  foreach ($blk in $blocksPrivRls) {
+    if ($blk.Groups[1].Value -ne $wantPrivRls) { throw "DRIFT: an embedded $($pair.Name) copy in private_internal_table_rls.test.sql differs from $($pair.File)." }
+  }
+}
 Write-Output "PASS: $($required.Count) base, $($remediationRequired.Count) foundation remediation, $($phase1SecurityRequired.Count) Phase 1 security markers, $($permissionCompletionRequired.Count) permission completion markers, D-30 forward remediation, P-05 catalog checks, ordered CI repeatability sequence, and $totalAssertions synchronized assertions across $($testFiles.Count) pgTAP files."
 
 # Drift guard for the 067 copies embedded in the pgTAP test (migration and rollback; line endings normalized).
