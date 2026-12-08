@@ -197,20 +197,90 @@ else
   bad "a silent dry run fails the capture step" "rc=$RC"
 fi
 
-# ---------------------------------------------------------------- target confirmation
+# ---------------------------------------------------------------- target confirmation (exact reference)
 
-run "$PLAN" target "$TMP/log-one" ekwimtbmfouiobjwpuev
+REF=ekwimtbmfouiobjwpuev
+OTHER=abcdefghijklmnopqrst
+
+# The two shapes the CLI really prints: "project <ref>" and "project <name> (<ref>) . <branch>".
+printf 'Target: project %s\n' "$REF" > "$TMP/tgt-ref-only"
+run "$PLAN" target "$TMP/tgt-ref-only" "$REF"
 if [ "$RC" -eq 0 ]; then
-  ok "the dry-run target is confirmed when it names the expected ref"
+  ok "target: a bare reference line is accepted when it matches exactly"
 else
-  bad "the dry-run target is confirmed when it names the expected ref" "rc=$RC err=$ERR"
+  bad "target: a bare reference line is accepted when it matches exactly" "rc=$RC err=$ERR"
 fi
 
-run "$PLAN" target "$TMP/log-one" aaaaabbbbccccddddeeee
-if [ "$RC" -ne 0 ]; then
-  ok "a dry run against a different project is rejected"
+printf 'Target: project recovera (%s) \xc2\xb7 production\n' "$REF" > "$TMP/tgt-name"
+run "$PLAN" target "$TMP/tgt-name" "$REF"
+if [ "$RC" -eq 0 ]; then
+  ok "target: a name-and-reference line with a branch label is accepted when the reference matches exactly"
 else
-  bad "a dry run against a different project is rejected" "rc=$RC"
+  bad "target: a name-and-reference line with a branch label is accepted when the reference matches exactly" "rc=$RC err=$ERR"
+fi
+
+printf 'Target: project %s\n' "$OTHER" > "$TMP/tgt-wrong"
+run "$PLAN" target "$TMP/tgt-wrong" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: a different, well-formed reference is rejected"
+else
+  bad "target: a different, well-formed reference is rejected" "rc=$RC"
+fi
+
+printf 'Target: project x%s\n' "$REF" > "$TMP/tgt-prefix"
+run "$PLAN" target "$TMP/tgt-prefix" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: the expected reference as a suffix of another value is rejected"
+else
+  bad "target: the expected reference as a suffix of another value is rejected" "rc=$RC"
+fi
+
+printf 'Target: project %sx\n' "$REF" > "$TMP/tgt-suffix"
+run "$PLAN" target "$TMP/tgt-suffix" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: the expected reference as a prefix of another value is rejected"
+else
+  bad "target: the expected reference as a prefix of another value is rejected" "rc=$RC"
+fi
+
+printf 'Target: project recovera-%s\n' "$REF" > "$TMP/tgt-embedded"
+run "$PLAN" target "$TMP/tgt-embedded" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: the expected reference embedded in a longer value is rejected"
+else
+  bad "target: the expected reference embedded in a longer value is rejected" "rc=$RC"
+fi
+
+printf 'DRY RUN: migrations will *not* be pushed to the database.\nRemote database is up to date.\n' > "$TMP/tgt-missing"
+run "$PLAN" target "$TMP/tgt-missing" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: output with no target line is rejected"
+else
+  bad "target: output with no target line is rejected" "rc=$RC"
+fi
+
+printf 'Target: project\n' > "$TMP/tgt-malformed"
+run "$PLAN" target "$TMP/tgt-malformed" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: a malformed target line is rejected"
+else
+  bad "target: a malformed target line is rejected" "rc=$RC"
+fi
+
+printf 'Target: project recovera (%sx)\n' "$REF" > "$TMP/tgt-malformed-ref"
+run "$PLAN" target "$TMP/tgt-malformed-ref" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: a name-and-reference line whose reference is malformed is rejected"
+else
+  bad "target: a name-and-reference line whose reference is malformed is rejected" "rc=$RC"
+fi
+
+printf 'Target: project %s\nTarget: project %s\n' "$REF" "$OTHER" > "$TMP/tgt-ambiguous"
+run "$PLAN" target "$TMP/tgt-ambiguous" "$REF"
+if [ "$RC" -ne 0 ]; then
+  ok "target: two target lines are rejected as ambiguous"
+else
+  bad "target: two target lines are rejected as ambiguous" "rc=$RC"
 fi
 
 # ---------------------------------------------------------------- expected set from the push

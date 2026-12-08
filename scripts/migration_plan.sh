@@ -49,14 +49,26 @@ cmd_capture() {
 
 cmd_target() {
   [ "$#" -eq 2 ] || usage
-  local log=$1 ref=$2 lines n
+  local log=$1 ref=$2 clean n payload parsed
   [ -s "$log" ] || die 2 "the dry-run log is empty; the target cannot be confirmed"
-  lines=$(strip_ansi < "$log" | grep -E '^Target: project ' || true)
-  n=$(printf '%s\n' "$lines" | grep -c . || true)
+  clean=$(strip_ansi < "$log" | tr -d '\r')
+  n=$(printf '%s\n' "$clean" | grep -c '^Target: project ' || true)
   [ "$n" -eq 1 ] || die 2 "expected exactly one 'Target: project' line in the dry-run log, found $n"
-  printf '%s\n' "$lines" | grep -qF -- "$ref" \
-    || die 2 "the dry run targeted a different project than $ref: $lines"
-  note "dry-run target confirmed: $ref"
+  payload=$(printf '%s\n' "$clean" | grep '^Target: project ' | sed -E 's/^Target: project //')
+  # The CLI appends a branch label after a middle dot ("recovera (ref) \u00b7 production"); drop it.
+  payload=$(printf '%s' "$payload" | sed -E 's/[[:space:]]*\xc2\xb7.*$//')
+  payload=$(printf '%s' "$payload" | sed -E 's/[[:space:]]+$//')
+  # Two shapes are real: "project <ref>" and "project <name> (<ref>)". Anything else is malformed.
+  if printf '%s' "$payload" | grep -qE '^[a-z0-9]{20}$'; then
+    parsed=$payload
+  elif printf '%s' "$payload" | grep -qE '^[A-Za-z0-9._ -]+ \([a-z0-9]{20}\)$'; then
+    parsed=$(printf '%s' "$payload" | sed -E 's/^.*\(([a-z0-9]{20})\)$/\1/')
+  else
+    die 2 "malformed 'Target: project' line; refusing to guess the project from: '$payload'"
+  fi
+  [ "$parsed" = "$ref" ] \
+    || die 2 "the dry run targeted project $parsed, which is not the expected $ref"
+  note "dry-run target confirmed by exact reference: $parsed"
 }
 
 cmd_pending() {

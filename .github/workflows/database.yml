@@ -78,8 +78,13 @@ jobs:
   # equal the derived set exactly. Empty, malformed, unrecognised or inconsistent output fails the job
   # before db push can run. See scripts/migration_plan.sh, its tests, and scripts/db_verify_after_apply.sh.
   deploy-migrations:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: supabase-database
+    # Both validation jobs must succeed. The needs dependency alone already skips this job when a
+    # dependency fails or is skipped; the explicit result checks state that requirement in the file so a
+    # future edit to the if expression cannot quietly drop it.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.supabase-database.result == 'success' && needs.workflow-logic.result == 'success'
+    needs: [supabase-database, workflow-logic]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
