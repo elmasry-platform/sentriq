@@ -119,4 +119,7 @@ jobs:
         if: steps.creds.outputs.ready == 'true' && steps.dry.outputs.pending == 'true'
         run: |
           set -euo pipefail
-          supabase db push --project-ref "$SUPABASE_PROJECT_REF"
+          # --yes: the CLI asks for confirmation before it changes a hosted project. There is no terminal in
+          # Actions, so without this flag the step fails instead of applying, and the deploy would silently
+          # never happen. The confirmation is answered once, here, in a job that only runs on a push to main.
+          supabase db push --project-ref "$SUPABASE_PROJECT_REF" --yes
