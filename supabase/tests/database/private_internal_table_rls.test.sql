@@ -3,8 +3,11 @@
 -- and check_database_contract.ps1 keep the copies identical to the files. Rolled back at the end.
 -- Not covered here: the end-to-end review, reassignment and scheduling workflows. hse_review_chain_062, hse_scheduling_069
 -- and hse_schedule_hardening_088 run them on the fully migrated database.
+-- The four conditions of the migration's dependency guard are each driven negatively by a real object: a function that
+-- names a table, a view (caught through pg_depend), a user trigger, and a table owner that does not bypass RLS. Every one
+-- of them asserts the SQLSTATE (P0001) as well as the guard's own message.
 begin;
-select extensions.plan(28);
+select extensions.plan(32);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 create temp table mig(name text primary key, sql text not null);
@@ -138,6 +141,21 @@ create function pg_temp.grantees(rel regclass) returns text[] language sql as $f
 create function pg_temp.flags(on_ bool) returns int language sql as $f$
   select count(*)::int from pg_catalog.pg_class c where c.oid in ('private.inspection_review_ok'::regclass, 'private.inspection_reassign_ok'::regclass, 'private.schedule_timezones'::regclass)
     and c.relrowsecurity = on_ and c.relforcerowsecurity = on_ $f$;
+-- Runs the migration and reports the SQLSTATE and message of an abort, so a negative test pins both the error class
+-- (P0001) and the guard's message instead of accepting any error.
+create function pg_temp.guard_err(n text) returns table(st text, msg text) language plpgsql as $f$
+begin
+  begin
+    perform pg_temp.run(n);
+  exception when others then
+    get stacked diagnostics st = returned_sqlstate, msg = message_text;
+    return next;
+    return;
+  end;
+  st := 'no error';
+  msg := '';
+  return next;
+end $f$;
 
 -- State after the migration (CI has applied it).
 select extensions.is(pg_temp.flags(true), 3, 'RLS and FORCE RLS are on for all three private internal tables');
@@ -205,6 +223,35 @@ select extensions.is(pg_temp.grantees('private.schedule_timezones'), array['post
 select extensions.lives_ok($$select pg_temp.run('forward')$$, 'the migration is idempotent');
 create function public.zz_bad_dependent() returns bigint language sql as $f$ select count(*) from private.schedule_timezones $f$;
 select extensions.throws_like($$select pg_temp.run('forward')$$, 'private table RLS: dependent functions that are not definer-owned%', 'the guard aborts when a non-definer function names one of the tables');
+select extensions.ok(
+  (select st = 'P0001' and msg like 'private table RLS: dependent functions that are not definer-owned%' from pg_temp.guard_err('forward')),
+  'the guard abort is SQLSTATE P0001 with the dependent-function message, not some other error');
 drop function public.zz_bad_dependent();
+
+-- (c) a dependent discovered through pg_depend: a view over one of the tables.
+create view public.zz_dep_view as select name from private.schedule_timezones;
+select extensions.ok(
+  (select st = 'P0001' and msg like 'private table RLS: unexpected catalog dependents%' from pg_temp.guard_err('forward')),
+  'the guard aborts with P0001 and its catalog-dependent message when a view depends on a private table');
+drop view public.zz_dep_view;
+
+-- (d) a user trigger on one of the tables.
+create function public.zz_trig_fn() returns trigger language plpgsql as $f$ begin return null; end $f$;
+create trigger zz_guard_probe before insert on private.schedule_timezones for each row execute function public.zz_trig_fn();
+select extensions.ok(
+  (select st = 'P0001' and msg like 'private table RLS: unexpected triggers on the tables%' from pg_temp.guard_err('forward')),
+  'the guard aborts with P0001 and its trigger message when a user trigger is defined on a private table');
+drop trigger zz_guard_probe on private.schedule_timezones;
+drop function public.zz_trig_fn();
+
+-- (a) an owner that does not bypass RLS: under FORCE with no policies every access would be denied, so the guard refuses.
+create role p3_owner_no_bypass nologin;
+grant create, usage on schema private to p3_owner_no_bypass;
+grant p3_owner_no_bypass to current_user;
+alter table private.schedule_timezones owner to p3_owner_no_bypass;
+select extensions.ok(
+  (select st = 'P0001' and msg like 'private table RLS: owner would be denied by FORCE ROW LEVEL SECURITY%' from pg_temp.guard_err('forward')),
+  'the guard aborts with P0001 and its owner message when a private table is owned by a role that does not bypass RLS');
+alter table private.schedule_timezones owner to postgres;
 select * from extensions.finish();
 rollback;
