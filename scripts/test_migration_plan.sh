@@ -197,90 +197,73 @@ else
   bad "a silent dry run fails the capture step" "rc=$RC"
 fi
 
-# ---------------------------------------------------------------- target confirmation (exact reference)
+# ---------------------------------------------------------------- endpoint confirmation (exact host and port)
 
-REF=ekwimtbmfouiobjwpuev
-OTHER=abcdefghijklmnopqrst
+HOST=aws-0-eu-central-1.pooler.supabase.com
+PORT=5432
 
-# The two shapes the CLI really prints: "project <ref>" and "project <name> (<ref>) . <branch>".
-printf 'Target: project %s\n' "$REF" > "$TMP/tgt-ref-only"
-run "$PLAN" target "$TMP/tgt-ref-only" "$REF"
+printf 'Target: custom Postgres (%s:%s)\n' "$HOST" "$PORT" > "$TMP/ep-good"
+run "$PLAN" endpoint "$TMP/ep-good" "$HOST" "$PORT"
 if [ "$RC" -eq 0 ]; then
-  ok "target: a bare reference line is accepted when it matches exactly"
+  ok "endpoint: the pooler host and port are accepted when they match exactly"
 else
-  bad "target: a bare reference line is accepted when it matches exactly" "rc=$RC err=$ERR"
+  bad "endpoint: the pooler host and port are accepted when they match exactly" "rc=$RC err=$ERR"
 fi
 
-printf 'Target: project recovera (%s) \xc2\xb7 production\n' "$REF" > "$TMP/tgt-name"
-run "$PLAN" target "$TMP/tgt-name" "$REF"
-if [ "$RC" -eq 0 ]; then
-  ok "target: a name-and-reference line with a branch label is accepted when the reference matches exactly"
-else
-  bad "target: a name-and-reference line with a branch label is accepted when the reference matches exactly" "rc=$RC err=$ERR"
-fi
-
-printf 'Target: project %s\n' "$OTHER" > "$TMP/tgt-wrong"
-run "$PLAN" target "$TMP/tgt-wrong" "$REF"
+printf 'Target: custom Postgres (%s:%s)\n' "db.ekwimtbmfouiobjwpuev.supabase.co" "$PORT" > "$TMP/ep-wrong-host"
+run "$PLAN" endpoint "$TMP/ep-wrong-host" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: a different, well-formed reference is rejected"
+  ok "endpoint: a different host is rejected"
 else
-  bad "target: a different, well-formed reference is rejected" "rc=$RC"
+  bad "endpoint: a different host is rejected" "rc=$RC"
 fi
 
-printf 'Target: project x%s\n' "$REF" > "$TMP/tgt-prefix"
-run "$PLAN" target "$TMP/tgt-prefix" "$REF"
+printf 'Target: custom Postgres (%s:6543)\n' "$HOST" > "$TMP/ep-wrong-port"
+run "$PLAN" endpoint "$TMP/ep-wrong-port" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: the expected reference as a suffix of another value is rejected"
+  ok "endpoint: a different port (transaction pooler) is rejected"
 else
-  bad "target: the expected reference as a suffix of another value is rejected" "rc=$RC"
+  bad "endpoint: a different port (transaction pooler) is rejected" "rc=$RC"
 fi
 
-printf 'Target: project %sx\n' "$REF" > "$TMP/tgt-suffix"
-run "$PLAN" target "$TMP/tgt-suffix" "$REF"
+printf 'Target: custom Postgres (%s.evil.example:%s)\n' "$HOST" "$PORT" > "$TMP/ep-suffix-host"
+run "$PLAN" endpoint "$TMP/ep-suffix-host" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: the expected reference as a prefix of another value is rejected"
+  ok "endpoint: a host that merely starts with the approved host is rejected"
 else
-  bad "target: the expected reference as a prefix of another value is rejected" "rc=$RC"
+  bad "endpoint: a host that merely starts with the approved host is rejected" "rc=$RC"
 fi
 
-printf 'Target: project recovera-%s\n' "$REF" > "$TMP/tgt-embedded"
-run "$PLAN" target "$TMP/tgt-embedded" "$REF"
+printf 'Target: project recovera (ekwimtbmfouiobjwpuev) \xc2\xb7 production\n' > "$TMP/ep-project"
+run "$PLAN" endpoint "$TMP/ep-project" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: the expected reference embedded in a longer value is rejected"
+  ok "endpoint: a direct project target is rejected, because it bypasses the IPv4 pooler"
 else
-  bad "target: the expected reference embedded in a longer value is rejected" "rc=$RC"
+  bad "endpoint: a direct project target is rejected, because it bypasses the IPv4 pooler" "rc=$RC"
 fi
 
-printf 'DRY RUN: migrations will *not* be pushed to the database.\nRemote database is up to date.\n' > "$TMP/tgt-missing"
-run "$PLAN" target "$TMP/tgt-missing" "$REF"
+printf 'DRY RUN: migrations will *not* be pushed to the database.\nRemote database is up to date.\n' > "$TMP/ep-missing"
+run "$PLAN" endpoint "$TMP/ep-missing" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: output with no target line is rejected"
+  ok "endpoint: output with no target line is rejected"
 else
-  bad "target: output with no target line is rejected" "rc=$RC"
+  bad "endpoint: output with no target line is rejected" "rc=$RC"
 fi
 
-printf 'Target: project\n' > "$TMP/tgt-malformed"
-run "$PLAN" target "$TMP/tgt-malformed" "$REF"
+printf 'Target: custom Postgres\n' > "$TMP/ep-malformed"
+run "$PLAN" endpoint "$TMP/ep-malformed" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: a malformed target line is rejected"
+  ok "endpoint: a malformed target line is rejected"
 else
-  bad "target: a malformed target line is rejected" "rc=$RC"
+  bad "endpoint: a malformed target line is rejected" "rc=$RC"
 fi
 
-printf 'Target: project recovera (%sx)\n' "$REF" > "$TMP/tgt-malformed-ref"
-run "$PLAN" target "$TMP/tgt-malformed-ref" "$REF"
+printf 'Target: custom Postgres (%s:%s)\nTarget: custom Postgres (%s:%s)\n' "$HOST" "$PORT" "db.ekwimtbmfouiobjwpuev.supabase.co" "$PORT" > "$TMP/ep-two"
+run "$PLAN" endpoint "$TMP/ep-two" "$HOST" "$PORT"
 if [ "$RC" -ne 0 ]; then
-  ok "target: a name-and-reference line whose reference is malformed is rejected"
+  ok "endpoint: two target lines are rejected as ambiguous"
 else
-  bad "target: a name-and-reference line whose reference is malformed is rejected" "rc=$RC"
-fi
-
-printf 'Target: project %s\nTarget: project %s\n' "$REF" "$OTHER" > "$TMP/tgt-ambiguous"
-run "$PLAN" target "$TMP/tgt-ambiguous" "$REF"
-if [ "$RC" -ne 0 ]; then
-  ok "target: two target lines are rejected as ambiguous"
-else
-  bad "target: two target lines are rejected as ambiguous" "rc=$RC"
+  bad "endpoint: two target lines are rejected as ambiguous" "rc=$RC"
 fi
 
 # ---------------------------------------------------------------- expected set from the push
@@ -358,6 +341,29 @@ if [ "$RC" -ne 0 ]; then
   ok "a non-migration file added under supabase/migrations is rejected"
 else
   bad "a non-migration file added under supabase/migrations is rejected" "rc=$RC out=$OUT"
+fi
+
+# ---------------------------------------------------------------- capture redaction
+
+cat > "$TMP/fake-echo-secret" <<'FAKE'
+#!/usr/bin/env bash
+printf 'connecting with secret s3cr3t-P@ss and url postgresql://u:s3cr3t-P@ss@h:5432/postgres\n' >&2
+printf 'DRY RUN: migrations will *not* be pushed to the database.\n' >&2
+printf 'Remote database is up to date.\n' >&2
+FAKE
+chmod +x "$TMP/fake-echo-secret"
+printf 'postgresql://u:s3cr3t-P@ss@h:5432/postgres\n' > "$TMP/url-file"
+SUPABASE_DB_PASSWORD='s3cr3t-P@ss' run "$PLAN" capture "$TMP/log-secret" --redact SUPABASE_DB_PASSWORD --redact-file "$TMP/url-file" -- "$TMP/fake-echo-secret"
+if [ "$RC" -eq 0 ] && ! printf '%s' "$OUT$ERR" | grep -qF 's3cr3t-P@ss' && printf '%s' "$OUT" | grep -qF '***'; then
+  ok "capture: the password and the connection URL are redacted from the printed output"
+else
+  bad "capture: the password and the connection URL are redacted from the printed output" "rc=$RC out=$OUT err=$ERR"
+fi
+
+if ! printf '%s' "$OUT$ERR" | grep -qF 'postgresql://u:'; then
+  ok "capture: the connection URL itself never appears in the printed output"
+else
+  bad "capture: the connection URL itself never appears in the printed output" "out=$OUT"
 fi
 
 # ---------------------------------------------------------------- compare

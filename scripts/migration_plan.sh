@@ -23,8 +23,10 @@ strip_ansi() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
 usage() {
   cat >&2 <<'USAGE'
 usage:
-  migration_plan.sh capture  <logfile> -- <command...>   run a command, capture stdout+stderr together, fail on non-zero
-  migration_plan.sh target   <logfile> <project-ref>     require exactly one Target line, naming that project ref
+  migration_plan.sh capture  <logfile> [--redact VAR] [--redact-file PATH] -- <command...>
+                                                         run a command, capture stdout+stderr together, print a redacted
+                                                         copy, fail on a non-zero exit or no output
+  migration_plan.sh endpoint <logfile> <host> <port>      require the CLI's Target line to name exactly that host and port
   migration_plan.sh pending  <logfile>                   print the pending migrations the dry run listed (fails closed)
   migration_plan.sh ledger   <outfile>                   write the remote ledger versions, ascending (psql, fails closed)
   migration_plan.sh expected <before> <sha> <ledger>     print the migrations this push introduces that the ledger lacks
@@ -34,41 +36,64 @@ USAGE
 }
 
 cmd_capture() {
-  [ "$#" -ge 3 ] || usage
-  local log=$1; shift
-  [ "${1:-}" = "--" ] || die 2 "capture expects '--' before the command"
-  shift
+  local log="" redact_var="" redact_file="" line secret="" file_secret=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --redact)      redact_var=${2:?--redact needs a variable name}; shift 2 ;;
+      --redact-file) redact_file=${2:?--redact-file needs a path}; shift 2 ;;
+      --)            shift; break ;;
+      *)
+        if [ -z "$log" ]; then log=$1; shift; else die 2 "unexpected argument to capture: $1"; fi ;;
+    esac
+  done
+  [ -n "$log" ] || usage
+  [ "$#" -ge 1 ] || die 2 "capture needs a command after --"
   local rc=0
   set +e
-  "$@" 2>&1 | tee "$log"
+  # Both streams into one file. The file keeps the raw text; only a redacted copy is printed, so a
+  # credential that the CLI echoes can never reach the workflow log.
+  "$@" 2>&1 | tee "$log" >/dev/null
   rc=${PIPESTATUS[0]}
   set -e
+  if [ -n "$redact_var" ]; then
+    secret=${!redact_var:-}
+  fi
+  if [ -n "$redact_file" ] && [ -f "$redact_file" ]; then
+    file_secret=$(cat "$redact_file")
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Whole-value redaction first: a URL that contains the password must be masked as a unit.
+    if [ -n "$file_secret" ]; then line=${line//$file_secret/***}; fi
+    if [ -n "$secret" ]; then line=${line//$secret/***}; fi
+    printf '%s\n' "$line"
+  done < "$log"
   [ "$rc" -eq 0 ] || die 5 "the dry run failed with status $rc; its output is not a plan: $*"
   [ -s "$log" ] || die 5 "the dry run produced no output at all; that is not a plan"
 }
 
-cmd_target() {
-  [ "$#" -eq 2 ] || usage
-  local log=$1 ref=$2 clean n payload parsed
-  [ -s "$log" ] || die 2 "the dry-run log is empty; the target cannot be confirmed"
+cmd_endpoint() {
+  [ "$#" -eq 3 ] || usage
+  local log=$1 want_host=$2 want_port=$3 clean n payload hostport host port
+  [ -s "$log" ] || die 2 "the dry-run log is empty; the endpoint the CLI used cannot be confirmed"
   clean=$(strip_ansi < "$log" | tr -d '\r')
-  n=$(printf '%s\n' "$clean" | grep -c '^Target: project ' || true)
-  [ "$n" -eq 1 ] || die 2 "expected exactly one 'Target: project' line in the dry-run log, found $n"
-  payload=$(printf '%s\n' "$clean" | grep '^Target: project ' | sed -E 's/^Target: project //')
-  # The CLI appends a branch label after a middle dot ("recovera (ref) \u00b7 production"); drop it.
-  payload=$(printf '%s' "$payload" | sed -E 's/[[:space:]]*\xc2\xb7.*$//')
+  n=$(printf '%s\n' "$clean" | grep -c '^Target: ' || true)
+  [ "$n" -eq 1 ] || die 2 "expected exactly one 'Target: ' line in the dry-run log, found $n"
+  payload=$(printf '%s\n' "$clean" | grep '^Target: ' | sed -E 's/^Target: //')
   payload=$(printf '%s' "$payload" | sed -E 's/[[:space:]]+$//')
-  # Two shapes are real: "project <ref>" and "project <name> (<ref>)". Anything else is malformed.
-  if printf '%s' "$payload" | grep -qE '^[a-z0-9]{20}$'; then
-    parsed=$payload
-  elif printf '%s' "$payload" | grep -qE '^[A-Za-z0-9._ -]+ \([a-z0-9]{20}\)$'; then
-    parsed=$(printf '%s' "$payload" | sed -E 's/^.*\(([a-z0-9]{20})\)$/\1/')
+  if printf '%s' "$payload" | grep -qE '^custom Postgres \([^()]+\)$'; then
+    hostport=$(printf '%s' "$payload" | sed -E 's/^custom Postgres \(([^()]+)\)$/\1/')
+  elif printf '%s' "$payload" | grep -qE '^project '; then
+    # A project target means the CLI went to the project's own endpoint, which is IPv6-only.
+    die 2 "the CLI targeted a project directly ('$payload') instead of the approved IPv4 pooler; refusing"
   else
-    die 2 "malformed 'Target: project' line; refusing to guess the project from: '$payload'"
+    die 2 "malformed 'Target: ' line; refusing to guess the endpoint from: '$payload'"
   fi
-  [ "$parsed" = "$ref" ] \
-    || die 2 "the dry run targeted project $parsed, which is not the expected $ref"
-  note "dry-run target confirmed by exact reference: $parsed"
+  host=${hostport%:*}
+  port=${hostport##*:}
+  [ "$port" != "$hostport" ] || die 2 "the target line carries no port: '$hostport'"
+  [ "$host" = "$want_host" ] || die 2 "the CLI connected to host $host, which is not the approved $want_host"
+  [ "$port" = "$want_port" ] || die 2 "the CLI connected to port $port, which is not the approved $want_port"
+  note "CLI endpoint confirmed by exact match: $host:$port"
 }
 
 cmd_pending() {
@@ -192,7 +217,7 @@ cmd=${1:-}
 shift || true
 case "$cmd" in
   capture)  cmd_capture "$@" ;;
-  target)   cmd_target "$@" ;;
+  endpoint) cmd_endpoint "$@" ;;
   pending)  cmd_pending "$@" ;;
   ledger)   cmd_ledger "$@" ;;
   expected) cmd_expected "$@" ;;

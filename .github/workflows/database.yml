@@ -69,14 +69,106 @@ jobs:
       - name: Test the migration plan parser
         run: bash scripts/test_migration_plan.sh
 
+      - name: Test the pooler connection checks
+        run: bash scripts/test_db_connection.sh
+
+  # Read-only proof that the pinned CLI reaches the project over the IPv4 shared pooler from a real
+  # GitHub-hosted runner, which has no IPv6. It runs the real dry run on pull requests and on main pushes,
+  # and it never applies anything: there is no db push --yes in this job, and no DDL or DML anywhere.
+  pooler-dry-run:
+    needs: [workflow-logic]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ekwimtbmfouiobjwpuev
+      SUPABASE_POOLER_HOST: aws-0-eu-central-1.pooler.supabase.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the credentials are present
+        id: creds
+        run: |
+          set -euo pipefail
+          missing=""
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then missing="$missing SUPABASE_ACCESS_TOKEN"; fi
+          if [ -z "${SUPABASE_DB_PASSWORD:-}" ]; then missing="$missing SUPABASE_DB_PASSWORD"; fi
+          if [ -n "$missing" ]; then
+            echo "::notice title=Pooler dry run skipped::Missing repository secret(s):${missing}. Nothing was read from or written to any database."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the pinned Supabase CLI
+        if: steps.creds.outputs.ready == 'true'
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      - name: Build and verify the IPv4 pooler connection
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/db_connection.sh build "$RUNNER_TEMP/db.url"
+          bash scripts/db_connection.sh check "$RUNNER_TEMP/db.url" "$SUPABASE_PROJECT_REF" "$SUPABASE_POOLER_HOST"
+
+      - name: Read the remote migration ledger
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/migration_plan.sh ledger "$RUNNER_TEMP/ledger.txt"
+
+      - name: Derive the pending set this change introduces
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BEFORE="${{ github.event.pull_request.base.sha }}"
+            SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BEFORE="${{ github.event.before }}"
+            SHA="${{ github.sha }}"
+          fi
+          REPO="$GITHUB_WORKSPACE" bash scripts/migration_plan.sh expected \
+            "$BEFORE" "$SHA" "$RUNNER_TEMP/ledger.txt" > "$RUNNER_TEMP/expected.txt"
+
+      - name: Real CLI dry run over the IPv4 pooler
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          # The connection URL is read from the 0600 file and never echoed. capture prints only a redacted
+          # copy of the CLI output, so neither the password nor the URL can reach this log.
+          bash scripts/migration_plan.sh capture "$RUNNER_TEMP/dry-run.log" \
+            --redact SUPABASE_DB_PASSWORD --redact-file "$RUNNER_TEMP/db.url" -- \
+            supabase db push --remote="$(cat "$RUNNER_TEMP/db.url")" --dry-run
+          bash scripts/migration_plan.sh endpoint "$RUNNER_TEMP/dry-run.log" "$SUPABASE_POOLER_HOST" 5432
+          bash scripts/migration_plan.sh pending "$RUNNER_TEMP/dry-run.log" > "$RUNNER_TEMP/pending.txt"
+
+      - name: Require the pending set to equal the expected set
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/migration_plan.sh compare "$RUNNER_TEMP/pending.txt" "$RUNNER_TEMP/expected.txt"
+
+      - name: Report the verified pending set
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          echo "::notice title=IPv4 pooler dry run verified::pending: $(tr '\n' ' ' < "$RUNNER_TEMP/pending.txt") (read-only, nothing applied)"
+
   # Applies pending migrations to the recovera TEST project when a change lands on main.
   # Inert by design until the two repository secrets exist: the first step names any missing secret and
   # skips the job with a notice, so this job is safe to merge before the credentials are added.
   #
-  # This job never pushes blind. It reads the remote ledger, derives the migrations this push introduces,
-  # runs a dry run with stdout and stderr captured together, and requires the dry run's pending set to
-  # equal the derived set exactly. Empty, malformed, unrecognised or inconsistent output fails the job
-  # before db push can run. See scripts/migration_plan.sh, its tests, and scripts/db_verify_after_apply.sh.
+  # This job never pushes blind. It verifies the IPv4 pooler connection, reads the remote ledger, derives
+  # the migrations this push introduces, runs a dry run with stdout and stderr captured together, and
+  # requires the dry run's pending set to equal the derived set exactly. Empty, malformed, unrecognised or
+  # inconsistent output fails the job before db push can run. See scripts/migration_plan.sh,
+  # scripts/db_connection.sh, their tests, and scripts/db_verify_after_apply.sh.
   deploy-migrations:
     # Both validation jobs must succeed. The needs dependency alone already skips this job when a
     # dependency fails or is skipped; the explicit result checks state that requirement in the file so a
@@ -121,6 +213,13 @@ jobs:
         with:
           version: 3.4.0
 
+      - name: Build and verify the IPv4 pooler connection
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/db_connection.sh build "$RUNNER_TEMP/db.url"
+          bash scripts/db_connection.sh check "$RUNNER_TEMP/db.url" "$SUPABASE_PROJECT_REF" "$SUPABASE_POOLER_HOST"
+
       - name: Read the remote migration ledger
         id: ledger
         if: steps.creds.outputs.ready == 'true'
@@ -142,17 +241,17 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "::notice title=Expected migration set::$(tr '\n' ' ' < "$RUNNER_TEMP/expected.txt")"
 
-      - name: Dry run with stdout and stderr captured together
+      - name: Dry run over the IPv4 pooler, stdout and stderr captured together
         id: dry
         if: steps.creds.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          # The CLI writes the migration list to stderr and only "Finished supabase db push." to stdout,
-          # so a plain "| tee" capture loses the list. capture merges both streams and fails on a non-zero
-          # exit, then target and pending refuse to guess if the output is not a plan.
-          bash scripts/migration_plan.sh capture "$RUNNER_TEMP/dry-run.log" -- \
-            supabase db push --project-ref "$SUPABASE_PROJECT_REF" --dry-run
-          bash scripts/migration_plan.sh target "$RUNNER_TEMP/dry-run.log" "$SUPABASE_PROJECT_REF"
+          # The connection URL is read from the 0600 file and never echoed. capture prints only a redacted
+          # copy of the CLI output, so neither the password nor the URL can reach this log.
+          bash scripts/migration_plan.sh capture "$RUNNER_TEMP/dry-run.log" \
+            --redact SUPABASE_DB_PASSWORD --redact-file "$RUNNER_TEMP/db.url" -- \
+            supabase db push --remote="$(cat "$RUNNER_TEMP/db.url")" --dry-run
+          bash scripts/migration_plan.sh endpoint "$RUNNER_TEMP/dry-run.log" "$SUPABASE_POOLER_HOST" 5432
           bash scripts/migration_plan.sh pending "$RUNNER_TEMP/dry-run.log" > "$RUNNER_TEMP/pending.txt"
 
       - name: Require the pending set to equal the set this push introduces
@@ -167,7 +266,7 @@ jobs:
           set -euo pipefail
           # --yes answers the CLI confirmation prompt and nothing else. Every check above has passed and
           # the pending set was proven equal to the set this push introduces, so nothing wider can apply.
-          supabase db push --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase db push --remote="$(cat "$RUNNER_TEMP/db.url")" --yes
 
       - name: Nothing to deploy
         if: steps.creds.outputs.ready == 'true' && steps.expected.outputs.count == '0'
