@@ -39,6 +39,7 @@ alter table iam.role_version_permissions enable trigger role_version_permission_
 
 create temporary table completion_superadmin_invite(invitation_id uuid,token text) on commit drop;
 grant insert,select on table pg_temp.completion_superadmin_invite to authenticated;
+grant select on table pg_temp.completion_superadmin_invite to service_role;
 select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000102',true);
 set local role authenticated;
@@ -82,7 +83,10 @@ insert into completion_superadmin_invite(invitation_id,token)
   'Restricted Company Superadmin invitation');
 insert into completion_assertions(line) select extensions.is((select count(*)::integer from jsonb_array_elements(api.platform_read_company('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeb01','iam.superadmin_invitation_limits')->'rows') item where item->>'invitation_id' is not null),2,'Platform Operator records invitation-level capability restrictions before acceptance');
 reset role;
+select set_config('request.jwt.claim.role','service_role',true);
+set local role service_role;
 select api.accept_invitation((select token from completion_superadmin_invite),'00000000-0000-0000-0000-000000000106');
+reset role;
 insert into completion_assertions(line) select extensions.is((select count(*)::integer from iam.superadmin_capability_limits l join iam.memberships m on m.tenant_id=l.tenant_id and m.id=l.membership_id where m.user_id='00000000-0000-0000-0000-000000000106' and l.capability_key in ('hse.copilot.use','role_assignment') and not l.can_delegate),2,'accepted Superadmin inherits the invitation restriction envelope');
 insert into completion_assertions(line) select extensions.is((select count(*)::integer from iam.superadmin_invitation_limits l join iam.memberships m on m.tenant_id=l.tenant_id and m.id=l.membership_id where m.user_id='00000000-0000-0000-0000-000000000106' and l.invitation_id is null),2,'accepted invitation restrictions are detached from the consumed invite');
 
