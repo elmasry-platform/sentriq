@@ -18,6 +18,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-000000000501');
 insert into iam.platform_operators(user_id,operator_role,created_by)
  values('00000000-0000-0000-0000-000000000503','subowner','00000000-0000-0000-0000-000000000501');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values
  ('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','Inv A','00000000-0000-0000-0000-000000000501'),
  ('eeeeeeee-eeee-eeee-eeee-eeeeeeee0b01','Inv B no modules','00000000-0000-0000-0000-000000000501');
@@ -53,7 +54,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000501'
 select extensions.lives_ok($$insert into inv select 'b',* from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','new-b@example.test','Bob Example','employee',interval '7 days','[{"permission_key":"hse.forms.read","decision":"allow"},{"permission_key":"hse.audit.read","decision":"deny"}]'::jsonb,'Operator-set access')$$,'O1 Owner invites an Employee with initial access');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000503',true);
 select extensions.lives_ok($$insert into inv select 'c',* from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','new-c@example.test','Carol Example','company_admin',interval '7 days','[]'::jsonb,'Admin for company A')$$,'O2 Sub-owner invites an Admin');
-select extensions.throws_ok($$select * from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','new-d@example.test','Dan','company_superadmin',interval '7 days','[{"permission_key":"hse.forms.read","decision":"deny"}]'::jsonb,'reason ok')$$,'22023',null,'O3 initial decisions are not supported on a Superadmin invitation');
+select extensions.throws_ok($$select * from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0a01','new-d@example.test','Dan','company_superadmin',interval '7 days','[{"permission_key":"hse.forms.read","decision":"deny"}]'::jsonb,'reason ok')$$,'42501','platform_invitation_not_allowed','O3 default-deny: a Subowner without member.permissions cannot attach initial decisions (the 22023 superadmin-decisions rule is reached only with the grant)');
 select extensions.is(jsonb_array_length(api.list_invitations()->'rows'),3,'O4 operators list invitations across companies');
 select extensions.lives_ok($$select api.revoke_invitation((select invitation_id from inv where name='c'),'Changed our mind')$$,'O5 an operator can revoke an invitation with a reason');
 

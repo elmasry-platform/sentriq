@@ -12,6 +12,7 @@ from generate_series(1,10) i;
 select private.bootstrap_platform_owner('a0000000-0000-0000-0000-000000000001');
 insert into iam.platform_operators(user_id,operator_role,created_by)
 values('a0000000-0000-0000-0000-000000000009','subowner','a0000000-0000-0000-0000-000000000001');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values
  ('a1000000-0000-0000-0000-00000000000a','DME A','a0000000-0000-0000-0000-000000000001'),
  ('a1000000-0000-0000-0000-00000000000b','DME B','a0000000-0000-0000-0000-000000000001');

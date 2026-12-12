@@ -5,6 +5,7 @@ select ('00000000-0000-0000-0000-0000000008'||lpad(n::text,2,'0'))::uuid,'authen
 from (values (1,'r3-owner@example.test'),(2,'r3-sub@example.test'),(3,'r3-sa@example.test'),(11,'r3-lim@example.test'),(12,'r3-ent@example.test'),(13,'r3-plat@example.test'),(14,'r3-rep@example.test'),(15,'r3-adm@example.test')) v(n,e);
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-000000000801');
 insert into iam.platform_operators(user_id,operator_role,created_by) values('00000000-0000-0000-0000-000000000802','subowner','00000000-0000-0000-0000-000000000801');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','R3 Co','00000000-0000-0000-0000-000000000801');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
  ('10000000-0000-0000-0000-0000000e0803','eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','00000000-0000-0000-0000-000000000803','company_superadmin','active','r3-sa@example.test');
@@ -17,6 +18,11 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000803'
 set local role authenticated;
 insert into inv select 'lim',* from api.create_company_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-lim@example.test','employee',interval '7 days','L','[{"permission_key":"hse.findings.read","decision":"deny"},{"permission_key":"hse.forms.read","decision":"allow"}]'::jsonb,'Starter access');
 insert into inv select 'ent',* from api.create_company_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-ent@example.test','employee',interval '7 days','E','[{"permission_key":"hse.forms.read","decision":"allow"},{"permission_key":"hse.findings.read","decision":"deny"}]'::jsonb,'Starter access');
+-- R5 exercises the WITHDRAWAL path, so the Subowner must hold member.permissions at creation time and lose it
+-- before acceptance. Under default-deny that grant is made explicitly here (owner RPC, rolled back with this transaction);
+-- no blanket fixture grants a contested key.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000801',true);
+select api.set_subowner_platform_permission('00000000-0000-0000-0000-000000000802','member.permissions',true,'r3 setup: the withdrawal path needs the grant first');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000802',true);
 insert into inv select 'plat',* from api.platform_create_invitation('eeeeeeee-eeee-eeee-eeee-eeeeeeee0d01','r3-plat@example.test','P','employee',interval '7 days','[{"permission_key":"hse.forms.read","decision":"allow"},{"permission_key":"hse.findings.read","decision":"deny"}]'::jsonb,'Starter access');
 reset role;
