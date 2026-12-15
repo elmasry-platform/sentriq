@@ -88,13 +88,6 @@ delete from iam.permission_catalog where permission_key in ('hse.forms.approve',
 -- END EMBEDDED 059 ROLLBACK
 select extensions.is(((select count(*)::int from iam.permission_catalog where permission_key in ('hse.forms.approve','hse.forms.retire'))::text||'-'||(position('hse.forms.approve' in pg_get_functiondef('private.guard_form_version_insert()'::regprocedure)))::text), '0-0', 'T01 before state (rollback applied): no new keys, guard has no approve check');
 reset role;
--- The 059 copy below re-creates these two keys, and the catalogue requires an
--- Arabic name since the journey's migration. The rows are placed here, after the
--- rollback assertions and before the copy runs, so the copy's insert conflicts and
--- does nothing and the copy itself stays byte for byte identical to the migration.
-insert into iam.permission_catalog(permission_key,module_key,label,label_ar,description,enabled,feature_key,supported_actions,supported_scope_kinds,requires_reason,is_sensitive) values
- ('hse.forms.approve','hse','Approve forms','اعتماد النماذج','Approve and publish a form template that was submitted for approval. The approver must not be the creator, the last editor or the submitter.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true),
- ('hse.forms.retire','hse','Retire forms','سحب النماذج','Retire or archive a published form template so it can no longer start new records.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true);
 -- BEGIN EMBEDDED 059
 -- 059 (HSE M02): permission keys for form approval and retirement.
 -- Catalog only. No iam.roles or role_permissions change: company superadmins get the new keys by the
@@ -105,10 +98,10 @@ insert into iam.permission_catalog(permission_key,module_key,label,label_ar,desc
 -- No feature rows and no feature link: the new keys are not tied to a feature, so no tenant loses access.
 -- Roll back with supabase/rollbacks/202611250059_hse_form_permission_keys.rollback.sql.
 
-insert into iam.permission_catalog(permission_key,module_key,label,description,enabled,feature_key,supported_actions,supported_scope_kinds,requires_reason,is_sensitive)
+insert into iam.permission_catalog(permission_key,module_key,label,label_ar,description,enabled,feature_key,supported_actions,supported_scope_kinds,requires_reason,is_sensitive)
 values
- ('hse.forms.approve','hse','Approve forms','Approve and publish a form template that was submitted for approval. The approver must not be the creator, the last editor or the submitter.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true),
- ('hse.forms.retire','hse','Retire forms','Retire or archive a published form template so it can no longer start new records.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true)
+ ('hse.forms.approve','hse','Approve forms','اعتماد النماذج','Approve and publish a form template that was submitted for approval. The approver must not be the creator, the last editor or the submitter.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true),
+ ('hse.forms.retire','hse','Retire forms','سحب النماذج','Retire or archive a published form template so it can no longer start new records.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true)
 on conflict(permission_key) do nothing;
 
 create or replace function private.guard_form_template_write() returns trigger language plpgsql security definer set search_path = '' as $f$
