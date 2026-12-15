@@ -45,12 +45,24 @@ blank_labels() {
     ) missing"
 }
 
+# The block is the whole statement, so the JSON sits inside the dollar quoting
+# with nothing else in the literal.
+expected_block() {
+  printf '%s\n' "$begin_marker"
+  printf '%s\n' 'create temporary table catalog_expected on commit drop as'
+  printf '%s\n' 'select $snapshot$'
+  printf '%s\n' "$1"
+  printf '%s\n' '$snapshot$::jsonb as snap;'
+  printf '%s\n' "$end_marker"
+}
+
 # Replace the generated block in the pgTAP test, leaving the assertions untouched.
 write_test_block() {
-  local json="$1"
-  awk -v json="$json" -v b="$begin_marker" -v e="$end_marker" '
-    index($0, b) { print; print json; skip = 1; next }
-    index($0, e) { skip = 0 }
+  local block
+  block="$(expected_block "$1")"
+  awk -v block="$block" -v b="$begin_marker" -v e="$end_marker" '
+    index($0, b) { print block; skip = 1; next }
+    index($0, e) { skip = 0; next }
     !skip { print }
   ' "$test_file" > "$test_file.tmp"
   mv "$test_file.tmp" "$test_file"
@@ -58,8 +70,8 @@ write_test_block() {
 
 current_test_block() {
   awk -v b="$begin_marker" -v e="$end_marker" '
-    index($0, b) { inside = 1; next }
-    index($0, e) { inside = 0 }
+    index($0, b) { inside = 1; print; next }
+    index($0, e) { inside = 0; print; next }
     inside { print }
   ' "$test_file"
 }
@@ -82,7 +94,7 @@ if [ "${1:-}" = "--check" ]; then
     head -60 /tmp/catalog_snapshot.diff >&2
     status=1
   fi
-  if ! diff -u <(printf '%s\n' "$(current_test_block)") <(printf '%s\n' "$live") > /tmp/catalog_snapshot_test.diff 2>&1; then
+  if ! diff -u <(current_test_block) <(expected_block "$live") > /tmp/catalog_snapshot_test.diff 2>&1; then
     echo "the generated block in supabase/tests/database/catalog_snapshot.test.sql is stale; regenerate it with scripts/export_catalog_snapshot.sh" >&2
     head -60 /tmp/catalog_snapshot_test.diff >&2
     status=1

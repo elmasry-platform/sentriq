@@ -1,15 +1,15 @@
 -- Catalogue snapshot: the checked-in artifact must match the catalogue tables.
 --
--- The JSON between the GENERATED markers is written by
+-- Everything between the GENERATED markers is written by
 -- scripts/export_catalog_snapshot.sh from api.catalog_snapshot(); it is not
 -- edited by hand. Change a key or a label in a migration without regenerating and
 -- T5 fails here, while the CI step that runs the exporter with --check fails on
--- supabase/catalog/catalog_snapshot.json itself. That file is the same data, for
--- the backend's acceptance test.
+-- supabase/catalog/catalog_snapshot.json itself. That file carries the same
+-- snapshot, for the backend's acceptance test.
 begin;
+-- BEGIN GENERATED CATALOG SNAPSHOT
 create temporary table catalog_expected on commit drop as
 select $snapshot$
--- BEGIN GENERATED CATALOG SNAPSHOT
 {
     "modules": [
         {
@@ -328,8 +328,8 @@ select $snapshot$
         }
     ]
 }
--- END GENERATED CATALOG SNAPSHOT
 $snapshot$::jsonb as snap;
+-- END GENERATED CATALOG SNAPSHOT
 
 select extensions.plan(9);
 
