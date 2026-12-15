@@ -42,9 +42,22 @@ alter table core.tenant_entitlements drop constraint if exists tenant_entitlemen
 alter table core.tenant_entitlements add constraint tenant_entitlements_duration_check
   check (duration_days between 1 and 3650);
 
+-- module_key already has a foreign key to core.modules, so the five journey
+-- modules have to exist there before any entitlement can reference them. The
+-- check below widens that list rather than replacing it: core, hse and
+-- operations are what live rows carry today.
+insert into core.modules(module_key, label, enabled)
+values ('hse_core','HSE core',true),
+       ('contractor_readiness','Contractor readiness',true),
+       ('analytics_export','Analytics export',true),
+       ('hazards_risk','Hazards and risk',false),
+       ('incident_mgmt','Incident management',false)
+on conflict (module_key) do nothing;
+
 alter table core.tenant_entitlements drop constraint if exists tenant_entitlements_module_key_check;
 alter table core.tenant_entitlements add constraint tenant_entitlements_module_key_check
-  check (module_key in ('hse_core','contractor_readiness','analytics_export','hazards_risk','incident_mgmt'));
+  check (module_key in ('hse_core','contractor_readiness','analytics_export','hazards_risk','incident_mgmt',
+                        'core','hse','operations'));
 
 create index if not exists tenant_entitlements_state_idx
   on core.tenant_entitlements (tenant_id, state);
