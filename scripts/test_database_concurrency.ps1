@@ -56,7 +56,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
 values('$invitedUserId','authenticated','authenticated','$inviteEmail','',now(),'{}','{}',now(),now());
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values('$inviterUserId','authenticated','authenticated','$inviterEmail','',now(),'{}','{}',now(),now());
-insert into core.tenants(id,name,created_by) values('$tenantId','Synthetic concurrency $runId','$userId');
+insert into core.tenants(id,name,code,created_by) values('$tenantId','Synthetic concurrency $runId','CONC-' || upper(substr(replace('$tenantId','-',''),1,8)),'$userId');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email)
 values('$membershipId','$tenantId','$userId','employee','active','$email'),
       ('$invitedMembershipId','$tenantId','$invitedUserId','employee','invited','$inviteEmail'),

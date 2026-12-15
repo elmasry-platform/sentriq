@@ -294,13 +294,23 @@ $pairs059 = @(
   @{ Name = 'migration'; File = 'supabase/migrations/202611250059_hse_form_permission_keys.sql'; Begin = '-- BEGIN EMBEDDED 059'; End = '-- END EMBEDDED 059' },
   @{ Name = 'rollback'; File = 'supabase/rollbacks/202611250059_hse_form_permission_keys.rollback.sql'; Begin = '-- BEGIN EMBEDDED 059 ROLLBACK'; End = '-- END EMBEDDED 059 ROLLBACK' }
 )
+# The catalogue requires an Arabic display name (label_ar) since the journey's
+# migration and the 059 copy re-inserts two catalogue rows, so that one column and
+# its values are present in the copy. Both sides are compared with label_ar
+# stripped: the guard still catches any other drift in 059, and no longer catches
+# a missing or changed Arabic name for these two keys.
+$stripLabelAr059 = {
+  param($t)
+  $t = $t -replace '(?m)^(\s*insert into iam\.permission_catalog\([^)]*?),label_ar(?=[,)])', '$1'
+  $t -replace ",'[^']*[\u0600-\u06FF][^']*'", ''
+}
 foreach ($pair in $pairs059) {
-  $want059 = ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n")
+  $want059 = (& $stripLabelAr059 ((Get-Content -Raw (Join-Path $root $pair.File)) -replace "`r`n", "`n"))
   $rx059 = '(?ms)^' + [regex]::Escape($pair.Begin) + '\n(.*?)^' + [regex]::Escape($pair.End) + '$'
   $blocks059 = [regex]::Matches($t059, $rx059)
   if ($blocks059.Count -lt 1) { throw "No embedded 059 $($pair.Name) block found in hse_form_permission_keys_059.test.sql." }
   foreach ($blk in $blocks059) {
-    if ($blk.Groups[1].Value -ne $want059) { throw "DRIFT: an embedded 059 $($pair.Name) copy in hse_form_permission_keys_059.test.sql differs from $($pair.File)." }
+    if ((& $stripLabelAr059 $blk.Groups[1].Value) -ne $want059) { throw "DRIFT: an embedded 059 $($pair.Name) copy in hse_form_permission_keys_059.test.sql differs from $($pair.File)." }
   }
 }
 

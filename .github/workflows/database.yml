@@ -28,6 +28,8 @@ jobs:
         run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector
       - name: Apply all migrations from an empty local database
         run: supabase db reset --local
+      - name: Catalogue snapshot is current
+        run: ./scripts/export_catalog_snapshot.sh --check
       - name: Run pgTAP on the fresh database
         run: supabase test db --local
       - name: Run F-01 and F-02 security regression probes

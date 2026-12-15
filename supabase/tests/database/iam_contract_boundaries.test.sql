@@ -19,9 +19,9 @@ select extensions.is((select count(*)::integer from iam.memberships where tenant
 insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment)
 select '91000000-0000-0000-0000-000000000001',m,now()-interval '1 day',now()+interval '1 day','90000000-0000-0000-0000-000000000001','Contract fixture entitlement','complimentary'
 from unnest(array['hse','operations','core']) m;
-insert into iam.permission_catalog(permission_key,module_key,label,supported_actions) values
- ('operations.contract.read','operations','Contract Operations access',array['read','approve','export']),
- ('hse.contract.task','hse','Contract task access',array['read','write']);
+insert into iam.permission_catalog(permission_key,module_key,label,label_ar,supported_actions) values
+ ('operations.contract.read','operations','Contract Operations access','وصول عمليات العقود',array['read','approve','export']),
+ ('hse.contract.task','hse','Contract task access','مهمة عقد',array['read','write']);
 -- The independent evaluator unit fixture has no HSE business task rows.
 -- Disable target FK trigger only for privileged fixture setup, then restore.
 alter table iam.task_assignments disable trigger task_assignment_target_guard;
