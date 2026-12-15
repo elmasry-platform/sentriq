@@ -124,7 +124,7 @@ begin
   -- The existing insert guard only allows a new inspection to start as draft
   -- or submitted, so the row is created as draft and moved to the journey's
   -- in_progress in the same transaction.
-  update hse.inspections set status = 'in_progress' where id = v_id;
+  update hse.inspections set status = 'in_progress', revision = revision + 1 where id = v_id;
 
   return jsonb_build_object('id', v_id, 'code', v_code, 'status', 'in_progress', 'responses', v_resp);
 end $$;
@@ -161,7 +161,7 @@ create or replace function api.hse_inspection_submit(p_inspection uuid, p_respon
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   i hse.inspections%rowtype;
-  r record; v_findings uuid[] := '{}'; v_codes text[] := '{}';
+  v_r jsonb; v_findings uuid[] := '{}'; v_codes text[] := '{}';
   v_seq int; v_code text; v_owner uuid; v_owner_name text; v_fid uuid;
 begin
   select * into i from hse.inspections where id = p_inspection for update;
@@ -192,8 +192,8 @@ begin
     select display_name into v_owner_name from iam.memberships where id = v_owner;
   end if;
 
-  for r in
-    select * from jsonb_array_elements(coalesce(p_responses, i.responses)) e
+  for v_r in
+    select value from jsonb_array_elements(coalesce(p_responses, i.responses)) e
      where coalesce((e->>'flagged')::boolean, false)
   loop
     perform pg_advisory_xact_lock(hashtext('hse.finding.' || i.tenant_id::text));
@@ -204,15 +204,15 @@ begin
                              description_ar, priority, severity, status, created_by, code, owner_id, owner_name,
                              raised_date, due_date, facility_area, source_inspection_code, source_form_revision,
                              source_section_en, source_section_ar, source_question_en, source_question_ar, source_answer)
-    values (i.tenant_id, i.site_id, i.id, r->>'questionCode',
-            coalesce(nullif(r->>'flagNote',''), 'Non-compliant response on ' || (r->>'questionCode') || ': ' || coalesce(r->>'promptEn','')),
-            coalesce(nullif(r->>'flagNote',''), 'استجابة غير مطابقة على ' || (r->>'questionCode')),
-            coalesce(nullif(r->>'flagNote',''), 'Derived automatically from flagged inspection answer (' || coalesce(r->>'value','') || ') during ' || i.code || '.'),
-            coalesce(nullif(r->>'flagNote',''), 'مشتق تلقائياً من إجابة مفتشة موسومة أثناء ' || i.code || '.'),
-            coalesce(r->>'suggestedSeverity','medium'), coalesce(r->>'suggestedSeverity','medium'),
+    values (i.tenant_id, i.site_id, i.id, v_r->>'questionCode',
+            coalesce(nullif(v_r->>'flagNote',''), 'Non-compliant response on ' || (v_r->>'questionCode') || ': ' || coalesce(v_r->>'promptEn','')),
+            coalesce(nullif(v_r->>'flagNote',''), 'استجابة غير مطابقة على ' || (v_r->>'questionCode')),
+            coalesce(nullif(v_r->>'flagNote',''), 'Derived automatically from flagged inspection answer (' || coalesce(v_r->>'value','') || ') during ' || i.code || '.'),
+            coalesce(nullif(v_r->>'flagNote',''), 'مشتق تلقائياً من إجابة مفتشة موسومة أثناء ' || i.code || '.'),
+            coalesce(v_r->>'suggestedSeverity','medium'), coalesce(v_r->>'suggestedSeverity','medium'),
             'open', auth.uid(), v_code, v_owner, v_owner_name,
             current_date, current_date + 7, i.facility_area, i.code, i.form_revision,
-            r->>'sectionTitleEn', r->>'sectionTitleAr', r->>'promptEn', r->>'promptAr', r->>'value')
+            v_r->>'sectionTitleEn', v_r->>'sectionTitleAr', v_r->>'promptEn', v_r->>'promptAr', v_r->>'value')
     returning id into v_fid;
 
     v_findings := v_findings || v_fid;
