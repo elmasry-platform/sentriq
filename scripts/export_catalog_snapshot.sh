@@ -2,23 +2,28 @@
 # Export the capability/module/feature catalogue to the checked-in artifact, or
 # check that the artifact still matches the database.
 #
-#   ./scripts/export_catalog_snapshot.sh            write supabase/catalog/catalog_snapshot.json
-#   ./scripts/export_catalog_snapshot.sh --check     fail (exit 1) if the artifact is stale
+#   ./scripts/export_catalog_snapshot.sh            write the artifact and the test's snapshot
+#   ./scripts/export_catalog_snapshot.sh --check     fail (exit 1) if either is stale
 #
 # Run it against a database that has every migration applied:
 #   supabase start
 #   supabase db reset --local
 #   ./scripts/export_catalog_snapshot.sh
 #
-# The connection string comes from DATABASE_URL and defaults to the local
-# Supabase database. The artifact is generated from api.catalog_snapshot(), never
-# written by hand: the same function is what the pgTAP test compares against, so
-# the file cannot be edited into agreement with a database that disagrees.
+# Two files carry the same snapshot, both generated from api.catalog_snapshot():
+#   supabase/catalog/catalog_snapshot.json          the artifact the backend's acceptance test reads
+#   supabase/tests/database/catalog_snapshot.test.sql   the block between the GENERATED markers,
+#                                                       compared against the tables by pgTAP
+# Neither is written by hand, and the pgTAP test does not read a file, so it runs
+# the same under pg_prove as it does by hand.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 artifact="$repo_root/supabase/catalog/catalog_snapshot.json"
+test_file="$repo_root/supabase/tests/database/catalog_snapshot.test.sql"
 db_url="${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+begin_marker='-- BEGIN GENERATED CATALOG SNAPSHOT'
+end_marker='-- END GENERATED CATALOG SNAPSHOT'
 
 snapshot() {
   psql "$db_url" -X -q -A -t -v ON_ERROR_STOP=1 -c 'select jsonb_pretty(api.catalog_snapshot())'
@@ -40,6 +45,25 @@ blank_labels() {
     ) missing"
 }
 
+# Replace the generated block in the pgTAP test, leaving the assertions untouched.
+write_test_block() {
+  local json="$1"
+  awk -v json="$json" -v b="$begin_marker" -v e="$end_marker" '
+    index($0, b) { print; print json; skip = 1; next }
+    index($0, e) { skip = 0 }
+    !skip { print }
+  ' "$test_file" > "$test_file.tmp"
+  mv "$test_file.tmp" "$test_file"
+}
+
+current_test_block() {
+  awk -v b="$begin_marker" -v e="$end_marker" '
+    index($0, b) { inside = 1; next }
+    index($0, e) { inside = 0 }
+    inside { print }
+  ' "$test_file"
+}
+
 missing="$(blank_labels)"
 if [ -n "$missing" ]; then
   echo "catalogue rows without an Arabic label: $missing" >&2
@@ -49,19 +73,25 @@ fi
 live="$(snapshot)"
 
 if [ "${1:-}" = "--check" ]; then
+  status=0
   if [ ! -f "$artifact" ]; then
     echo "missing artifact: $artifact (run scripts/export_catalog_snapshot.sh)" >&2
-    exit 1
-  fi
-  if ! diff -u "$artifact" <(printf '%s\n' "$live") > /tmp/catalog_snapshot.diff 2>&1; then
+    status=1
+  elif ! diff -u "$artifact" <(printf '%s\n' "$live") > /tmp/catalog_snapshot.diff 2>&1; then
     echo "supabase/catalog/catalog_snapshot.json is stale; regenerate it with scripts/export_catalog_snapshot.sh" >&2
     head -60 /tmp/catalog_snapshot.diff >&2
-    exit 1
+    status=1
   fi
-  echo "catalog snapshot matches the database"
-  exit 0
+  if ! diff -u <(printf '%s\n' "$(current_test_block)") <(printf '%s\n' "$live") > /tmp/catalog_snapshot_test.diff 2>&1; then
+    echo "the generated block in supabase/tests/database/catalog_snapshot.test.sql is stale; regenerate it with scripts/export_catalog_snapshot.sh" >&2
+    head -60 /tmp/catalog_snapshot_test.diff >&2
+    status=1
+  fi
+  [ "$status" -eq 0 ] && echo "catalog snapshot matches the database (artifact and pgTAP block)"
+  exit "$status"
 fi
 
 mkdir -p "$(dirname "$artifact")"
 printf '%s\n' "$live" > "$artifact"
-echo "wrote $artifact ($(grep -c '"key"' "$artifact") entries)"
+write_test_block "$live"
+echo "wrote $artifact and the generated block in supabase/tests/database/catalog_snapshot.test.sql ($(grep -c '"key"' "$artifact") entries)"

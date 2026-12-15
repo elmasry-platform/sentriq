@@ -60,18 +60,18 @@ insert into iam.memberships(id,tenant_id,user_id,member_role,status,email)
 values('$invitedMembership','$tenantA','$invitedUser','employee','invited','$invitedEmail');
 insert into core.sites(id,tenant_id,name,code) values('$siteA','$tenantA','Site A','AUD-A'),('$siteB','$tenantB','Site B','AUD-B');
 set local request.jwt.claim.sub='$superB';
-insert into hse.form_templates(id,tenant_id,title,category,owner_membership_id,created_by)
-values('$templateA','$tenantA','{"en":"Tenant A audit probe"}'::jsonb,'audit_probe','$superAMembership','$superA');
-insert into hse.form_templates(id,tenant_id,title,category,owner_membership_id,created_by)
-values('$templateB','$tenantB','{"en":"Audit form"}'::jsonb,'audit','$superBMembership','$superB');
+insert into hse.form_templates(id,tenant_id,code,title,category,owner_membership_id,created_by)
+values('$templateA','$tenantA','AUD-TPL-A','{"en":"Tenant A audit probe"}'::jsonb,'audit_probe','$superAMembership','$superA');
+insert into hse.form_templates(id,tenant_id,code,title,category,owner_membership_id,created_by)
+values('$templateB','$tenantB','AUD-TPL-B','{"en":"Audit form"}'::jsonb,'audit','$superBMembership','$superB');
 insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by)
 values('$versionB','$tenantB','$templateB',1,'{}'::jsonb,'$superB');
-insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id)
-values('$inspectionB','$tenantB','$siteB','$templateB','$versionB','Audit inspection','$superBMembership');
-insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by)
-values('$findingB','$tenantB','$siteB','$inspectionB','Audit finding','$superB');
-insert into hse.corrective_actions(id,tenant_id,site_id,finding_id,inspection_id,title,owner_membership_id,created_by)
-values('$actionB','$tenantB','$siteB','$findingB','$inspectionB','Audit action','$superBMembership','$superB');
+insert into hse.inspections(id,tenant_id,site_id,code,template_id,form_version_id,title,inspector_membership_id)
+values('$inspectionB','$tenantB','$siteB','AUD-INS-B','$templateB','$versionB','Audit inspection','$superBMembership');
+insert into hse.findings(id,tenant_id,site_id,inspection_id,code,title,severity,raised_date,created_by)
+values('$findingB','$tenantB','$siteB','$inspectionB','AUD-FND-B','Audit finding','low',current_date,'$superB');
+insert into hse.corrective_actions(id,tenant_id,site_id,finding_id,inspection_id,code,title,owner_membership_id,created_date,created_by)
+values('$actionB','$tenantB','$siteB','$findingB','$inspectionB','AUD-ACT-B','Audit action','$superBMembership',current_date,'$superB');
 insert into hse.action_updates(id,tenant_id,action_id,actor_membership_id,actor_user_id,status)
 values('$updateB','$tenantB','$actionB','$superBMembership','$superB','open');
 insert into hse.follow_ups(id,tenant_id,action_id,title,owner_membership_id,due_at)
