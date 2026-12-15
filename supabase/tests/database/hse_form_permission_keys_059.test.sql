@@ -98,10 +98,10 @@ reset role;
 -- No feature rows and no feature link: the new keys are not tied to a feature, so no tenant loses access.
 -- Roll back with supabase/rollbacks/202611250059_hse_form_permission_keys.rollback.sql.
 
-insert into iam.permission_catalog(permission_key,module_key,label,label_ar,description,enabled,feature_key,supported_actions,supported_scope_kinds,requires_reason,is_sensitive)
+insert into iam.permission_catalog(permission_key,module_key,label,description,enabled,feature_key,supported_actions,supported_scope_kinds,requires_reason,is_sensitive)
 values
- ('hse.forms.approve','hse','Approve forms','اعتماد النماذج','Approve and publish a form template that was submitted for approval. The approver must not be the creator, the last editor or the submitter.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true),
- ('hse.forms.retire','hse','Retire forms','سحب النماذج','Retire or archive a published form template so it can no longer start new records.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true)
+ ('hse.forms.approve','hse','Approve forms','Approve and publish a form template that was submitted for approval. The approver must not be the creator, the last editor or the submitter.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true),
+ ('hse.forms.retire','hse','Retire forms','Retire or archive a published form template so it can no longer start new records.',true,null,'{read,write}','{tenant,site,org_unit,assigned_task}',false,true)
 on conflict(permission_key) do nothing;
 
 create or replace function private.guard_form_template_write() returns trigger language plpgsql security definer set search_path = '' as $f$
