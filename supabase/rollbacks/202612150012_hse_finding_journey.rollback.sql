@@ -1,0 +1,28 @@
+-- rollback for 202612150012.
+begin;
+drop index if exists hse.findings_owner_idx;
+drop index if exists hse.findings_site_idx;
+drop index if exists hse.findings_tenant_status_idx;
+alter table hse.findings drop constraint if exists findings_status_check;
+alter table hse.findings drop constraint if exists findings_severity_check;
+drop index if exists hse.findings_code_key;
+alter table hse.findings drop column if exists linked_action_ids;
+alter table hse.findings drop column if exists source_answer;
+alter table hse.findings drop column if exists source_question_ar;
+alter table hse.findings drop column if exists source_question_en;
+alter table hse.findings drop column if exists source_section_ar;
+alter table hse.findings drop column if exists source_section_en;
+alter table hse.findings drop column if exists source_form_revision;
+alter table hse.findings drop column if exists source_inspection_code;
+alter table hse.findings drop column if exists closed_date;
+alter table hse.findings drop column if exists due_date;
+alter table hse.findings drop column if exists raised_date;
+alter table hse.findings drop column if exists owner_name;
+alter table hse.findings drop column if exists owner_id;
+alter table hse.findings drop column if exists severity;
+alter table hse.findings drop column if exists description_ar;
+alter table hse.findings drop column if exists title_ar;
+alter table hse.findings drop column if exists facility_area_ar;
+alter table hse.findings drop column if exists facility_area;
+alter table hse.findings drop column if exists code;
+commit;
