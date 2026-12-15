@@ -1,0 +1,22 @@
+-- rollback for 202612150011.
+begin;
+drop index if exists hse.inspections_cohort_idx;
+drop index if exists hse.inspections_tenant_status_idx;
+alter table hse.inspections drop constraint if exists inspections_status_check;
+drop index if exists hse.inspections_code_key;
+alter table hse.inspections drop column if exists review_note;
+alter table hse.inspections drop column if exists derived_finding_ids;
+alter table hse.inspections drop column if exists responses;
+alter table hse.inspections drop column if exists completed_date;
+alter table hse.inspections drop column if exists scheduled_date;
+alter table hse.inspections drop column if exists in_current_cohort;
+alter table hse.inspections drop column if exists title_ar;
+alter table hse.inspections drop column if exists inspector_name;
+alter table hse.inspections drop column if exists form_revision;
+alter table hse.inspections drop column if exists form_title_ar;
+alter table hse.inspections drop column if exists form_title_en;
+alter table hse.inspections drop column if exists form_code;
+alter table hse.inspections drop column if exists facility_area_ar;
+alter table hse.inspections drop column if exists facility_area;
+alter table hse.inspections drop column if exists code;
+commit;
