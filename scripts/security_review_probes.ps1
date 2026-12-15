@@ -43,7 +43,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
 values('$uninvitedUser','authenticated','authenticated','$uninvitedEmail','',now(),'{}','{}',now(),now());
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values('$invitedUser','authenticated','authenticated','$invitedEmail','',now(),'{}','{}',now(),now());
-insert into core.tenants(id,name,created_by) values('$tenantA','Audit Tenant A','$superA'),('$tenantB','Audit Tenant B','$superB');
+insert into core.tenants(id,name,code,created_by) values('$tenantA','Audit Tenant A','AUD-A','$superA'),('$tenantB','Audit Tenant B','AUD-B','$superB');
 insert into iam.platform_operators(user_id,operator_role) values('$platformOwner','owner');
 insert into iam.platform_operators(user_id,operator_role,created_by) values('$platformSubowner','subowner','$platformOwner');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email)

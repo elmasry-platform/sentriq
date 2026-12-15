@@ -7,29 +7,29 @@
 begin;
 select extensions.plan(9);
 
-select ok(length(:'snapshot') > 100,
+select extensions.ok(length(:'snapshot') > 100,
   'T1 supabase/catalog/catalog_snapshot.json is present and readable (regenerate with scripts/export_catalog_snapshot.sh)');
 
-select is((:'snapshot'::jsonb) ? 'capabilities', true, 'T2 the artifact carries a capabilities list');
-select is((:'snapshot'::jsonb) ? 'modules', true, 'T3 the artifact carries a modules list');
-select is((:'snapshot'::jsonb) ? 'features', true, 'T4 the artifact carries a features list');
+select extensions.is((:'snapshot'::jsonb) ? 'capabilities', true, 'T2 the artifact carries a capabilities list');
+select extensions.is((:'snapshot'::jsonb) ? 'modules', true, 'T3 the artifact carries a modules list');
+select extensions.is((:'snapshot'::jsonb) ? 'features', true, 'T4 the artifact carries a features list');
 
-select is(jsonb_array_length((:'snapshot'::jsonb) -> 'capabilities'),
+select extensions.is(jsonb_array_length((:'snapshot'::jsonb) -> 'capabilities'),
           (select count(*)::int from iam.permission_catalog),
   'T5 the artifact carries exactly one entry per capability key in the catalogue');
 
-select is(jsonb_array_length((:'snapshot'::jsonb) -> 'modules'),
+select extensions.is(jsonb_array_length((:'snapshot'::jsonb) -> 'modules'),
           (select count(*)::int from core.modules),
   'T6 the artifact carries exactly one entry per module key');
 
-select is(jsonb_array_length((:'snapshot'::jsonb) -> 'features'),
+select extensions.is(jsonb_array_length((:'snapshot'::jsonb) -> 'features'),
           (select count(*)::int from core.features),
   'T7 the artifact carries exactly one entry per feature key');
 
-select is((:'snapshot'::jsonb) -> 'capabilities' -> 0 ? 'labelAr', true,
+select extensions.is((:'snapshot'::jsonb) -> 'capabilities' -> 0 ? 'labelAr', true,
   'T8 each capability entry carries an Arabic label field for the backend acceptance test');
 
-select is(api.catalog_snapshot(), :'snapshot'::jsonb,
+select extensions.is(api.catalog_snapshot(), :'snapshot'::jsonb,
   'T9 the artifact matches the tables: every capability, module and feature key with its English and Arabic label');
 
 select * from extensions.finish();

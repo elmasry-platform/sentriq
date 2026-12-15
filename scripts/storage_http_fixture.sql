@@ -13,7 +13,7 @@ insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_co
 select private.bootstrap_platform_owner('00000000-0000-0000-0000-0000000009c1');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009c1',true);
 select set_config('request.jwt.claim.role','authenticated',true);
-insert into core.tenants(id,name,created_by) values ('9a000000-0000-0000-0000-00000000000a','Evidence A','00000000-0000-0000-0000-0000000009c1'),('9b000000-0000-0000-0000-00000000000b','Evidence B','00000000-0000-0000-0000-0000000009c1');
+insert into core.tenants(id,name,code,created_by) values ('9a000000-0000-0000-0000-00000000000a','Evidence A','EVA','00000000-0000-0000-0000-0000000009c1'),('9b000000-0000-0000-0000-00000000000b','Evidence B','EVB','00000000-0000-0000-0000-0000000009c1');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
  ('92000000-0000-0000-0000-000000000001','9a000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000009c2','employee','active','ev-up-a@example.test'),
  ('92000000-0000-0000-0000-000000000002','9a000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000009c3','employee','active','ev-read-a@example.test'),
