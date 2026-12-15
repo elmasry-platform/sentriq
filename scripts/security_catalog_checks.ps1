@@ -12,8 +12,11 @@ language sql security definer set search_path='' as 'select 1';
 
 do $$
 declare
-  v_expected_authenticated text[] := array[
+  v_expected_authenticated text[] := array
     'api.accept_my_invitation(text)',
+    'api.action_comment(uuid, uuid, text)',
+    'api.action_create(uuid, uuid, uuid, text, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone)',
+    'api.action_update(uuid, uuid, integer, text, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone)',
     'api.add_engagement_note(uuid, uuid, text)',
     'api.adopt_permission_action(uuid, uuid, text)',
     'api.adopt_permission_decision(uuid, uuid, text)',
@@ -124,13 +127,18 @@ declare
     'api.site_create(uuid, text, text, text, text, text, text, text)',
     'api.site_update(uuid, uuid, text, text, text, text, text, text, text)',
     'api.update_subscription_status(uuid, text)',
+    'private.action_draft_readable(uuid, uuid)',
+    'private.actor_display_name(uuid, uuid, uuid)',
     'private.admin_can_read_employee_member(uuid, uuid)',
+    'private.assigned_inspection_ids(uuid, integer, timestamp with time zone, uuid)',
     'private.can_access_core(uuid, text, uuid, boolean)',
     'private.can_access_hse(uuid, text, uuid, boolean, text, uuid)',
     'private.can_access_tenant(uuid)',
     'private.can_manage_tenant(uuid)',
     'private.can_review_hse(uuid, uuid, uuid, boolean)',
     'private.current_membership_id(uuid)',
+    'private.draft_inspection_readable(uuid, uuid)',
+    'private.evidence_draft_readable(uuid, text, uuid, uuid, uuid)',
     'private.evidence_review_visible(uuid, uuid, uuid, text, text, uuid)',
     'private.form_reason_enough(text)',
     'private.inspection_occurrence_cancelled(uuid, uuid)',
