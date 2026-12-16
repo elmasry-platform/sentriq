@@ -45,19 +45,23 @@ begin
   if p_kind = 'inspection' then
     select max(regexp_replace(code, '^INS-[0-9]{4}-', '')::int) into v_max
       from hse.inspections
-     where tenant_id = p_tenant and code ~ '^INS-[0-9]{4}-[0-9]+$';
+     where tenant_id = p_tenant and code ~ '^INS-[0-9]{4}-[0-9]+$'
+       and regexp_replace(code, '^INS-[0-9]{4}-', '')::bigint < 1000000;
   elsif p_kind = 'finding' then
     select max(regexp_replace(code, '^FND-', '')::int) into v_max
       from hse.findings
-     where tenant_id = p_tenant and code ~ '^FND-[0-9]+$';
+     where tenant_id = p_tenant and code ~ '^FND-[0-9]+$'
+       and regexp_replace(code, '^FND-', '')::bigint < 1000000;
   elsif p_kind = 'action' then
     select max(regexp_replace(code, '^ACT-', '')::int) into v_max
       from hse.corrective_actions
-     where tenant_id = p_tenant and code ~ '^ACT-[0-9]+$';
+     where tenant_id = p_tenant and code ~ '^ACT-[0-9]+$'
+       and regexp_replace(code, '^ACT-', '')::bigint < 1000000;
   elsif p_kind = 'template' then
     select max(regexp_replace(code, '^FRM-', '')::int) into v_max
       from hse.form_templates
-     where tenant_id = p_tenant and code ~ '^FRM-[0-9]+$';
+     where tenant_id = p_tenant and code ~ '^FRM-[0-9]+$'
+       and regexp_replace(code, '^FRM-', '')::bigint < 1000000;
   else
     raise exception 'unknown code kind %', p_kind using errcode = '22023';
   end if;
@@ -75,6 +79,13 @@ returns text language sql stable set search_path = '' as $$
   end $$;
 
 -- The next code for a new row: one past the highest this tenant already holds.
+-- Placeholder codes live above this ceiling and are ignored when the next code is
+-- computed, so a fixture row never pushes a tenant's numbering into the reserved range.
+-- The code a row gets when the trigger cannot run (a fixture insert with triggers
+-- off, which is how the suite seeds rows) is drawn from a reserved high range, so it
+-- can never collide with a tenant's own numbering, which starts at 100.
+create sequence if not exists private.code_placeholder start with 1000000;
+
 create or replace function private.next_code(p_kind text, p_tenant uuid)
 returns text language sql stable security definer set search_path = '' as $$
   select private.format_code(p_kind, private.code_sequence(p_kind, p_tenant) + 1) $$;

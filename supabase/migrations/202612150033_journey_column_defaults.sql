@@ -13,20 +13,23 @@
 begin;
 
 alter table hse.form_templates alter column code
-  drop default;
+  set default ('FRM-' || nextval('private.code_placeholder')::text);
 alter table hse.inspections alter column code
-  drop default;
+  set default ('INS-' || to_char(current_date,'YYYY') || '-' || nextval('private.code_placeholder')::text);
 alter table hse.findings alter column code
-  drop default;
+  set default ('FND-' || nextval('private.code_placeholder')::text);
 alter table hse.corrective_actions alter column code
-  drop default;
--- The code columns have no default: a default cannot see the row's tenant, and a
--- code has to be unique within one. A before-insert trigger fills it from the one
--- generator instead, so a direct insert and an RPC mint the same scheme.
+  set default ('ACT-' || nextval('private.code_placeholder')::text);
+-- A default cannot see the row's tenant, and a code is unique within one, so the
+-- tenant's own code is minted by a before-insert trigger. The default still fires
+-- first, in a reserved high range that a tenant's numbering (from 100) never
+-- reaches, because a fixture insert with triggers off has no trigger to run and the
+-- column is not null. The trigger replaces anything in that range.
 create or replace function private.assign_code() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if new.code is null then
+  if new.code is null
+     or coalesce(nullif(regexp_replace(new.code, '^[A-Z]+-([0-9]{4}-)?', ''), '')::bigint, 0) >= 1000000 then
     new.code := private.next_code(tg_argv[0], new.tenant_id);
   end if;
   return new;
