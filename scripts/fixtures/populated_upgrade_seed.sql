@@ -82,5 +82,45 @@ select ('fa000000-0000-0000-0000-00000005'||lpad(n::text,4,'0'))::uuid, 'f110000
        'f0000000-0000-0000-0000-00000000a001'
   from (values (1,'open','low'),(2,'in_progress','medium'),(3,'closure_requested','high'),(4,'closed','critical')) st(n,status,priority);
 
+-- A second tenant with the same shape, so the per-tenant numbering reaches the same
+-- numbers in both. A unique index on a code alone fails here; one on (tenant_id, code)
+-- does not. This is the collision staging found with 19 codes across 4 tenants.
+insert into hse.form_templates(id,tenant_id,title,category,status,owner_membership_id,created_by) values
+  ('f6000000-0000-0000-0000-000000011001','f1200002-0000-0000-0000-00000000b002','{"en":"draft"}','audit','draft','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001'),
+  ('f6000000-0000-0000-0000-000000011002','f1200002-0000-0000-0000-00000000b002','{"en":"in approval"}','audit','in_approval','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001'),
+  ('f6000000-0000-0000-0000-000000011003','f1200002-0000-0000-0000-00000000b002','{"en":"published"}','audit','published','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001'),
+  ('f6000000-0000-0000-0000-000000011004','f1200002-0000-0000-0000-00000000b002','{"en":"retired"}','audit','retired','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001'),
+  ('f6000000-0000-0000-0000-000000011005','f1200002-0000-0000-0000-00000000b002','{"en":"archived"}','audit','archived','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001');
+
+insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by)
+select ('f7000000-0000-0000-0000-00000012'||lpad(n::text,4,'0'))::uuid, 'f1200002-0000-0000-0000-00000000b002',
+       ('f6000000-0000-0000-0000-00000011'||lpad(n::text,4,'0'))::uuid, 1, '{}'::jsonb, 'f0000000-0000-0000-0000-00000000a001'
+  from generate_series(1,5) n;
+
+insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id,status,submitted_at)
+select ('f8000000-0000-0000-0000-00000013'||lpad(n::text,4,'0'))::uuid, 'f1200002-0000-0000-0000-00000000b002',
+       'f3000000-0000-0000-0000-00000000d001',
+       ('f6000000-0000-0000-0000-00000011'||lpad(n::text,4,'0'))::uuid,
+       ('f7000000-0000-0000-0000-00000012'||lpad(n::text,4,'0'))::uuid,
+       'Legacy inspection '||st.status, 'f2000000-0000-0000-0000-00000000c003', st.status,
+       case when st.status = 'draft' then null else now() end
+  from (values (1,'draft'),(2,'submitted'),(3,'in_review'),(4,'returned'),(5,'approved')) st(n,status);
+
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,priority,status,created_by,photo_refs)
+select ('f9000000-0000-0000-0000-00000014'||lpad(n::text,4,'0'))::uuid, 'f1200002-0000-0000-0000-00000000b002',
+       'f3000000-0000-0000-0000-00000000d001',
+       ('f8000000-0000-0000-0000-00000013'||lpad(n::text,4,'0'))::uuid,
+       'Legacy finding '||st.status, st.priority, st.status, 'f0000000-0000-0000-0000-00000000a001', '{}'::text[]
+  from (values (1,'open','low'),(2,'action_created','high'),(3,'resolved','critical')) st(n,status,priority);
+
+insert into hse.corrective_actions(id,tenant_id,site_id,finding_id,inspection_id,title,owner_membership_id,priority,status,created_by)
+select ('fa000000-0000-0000-0000-00000015'||lpad(n::text,4,'0'))::uuid, 'f1200002-0000-0000-0000-00000000b002',
+       'f3000000-0000-0000-0000-00000000d001',
+       ('f9000000-0000-0000-0000-00000014'||lpad(n::text,4,'0'))::uuid,
+       ('f8000000-0000-0000-0000-00000013'||lpad(n::text,4,'0'))::uuid,
+       'Legacy action '||st.status, 'f2000000-0000-0000-0000-00000000c002', st.priority, st.status,
+       'f0000000-0000-0000-0000-00000000a001'
+  from (values (1,'open','low'),(2,'in_progress','medium'),(3,'closure_requested','high'),(4,'closed','critical')) st(n,status,priority);
+
 set local session_replication_role = origin;
 commit;
