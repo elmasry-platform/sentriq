@@ -6,9 +6,12 @@ select extensions.plan(8);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at)
 select ('c0000000-0000-0000-0000-0000000000e'||i)::uuid,'authenticated','authenticated','aw-'||i||'@example.test',now(),now(),now()
-  from generate_series(1,5) i;
+  from generate_series(1,6) i;
 insert into core.tenants(id,name,created_by) values
  ('c1000000-0000-0000-0000-0000000000e1','Admin Workspace','c0000000-0000-0000-0000-0000000000e1');
+-- e6 holds only a suspended membership, so it is the caller with no active membership in the company.
+insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
+ ('c2000000-0000-0000-0000-0000000000e6','c1000000-0000-0000-0000-0000000000e1','c0000000-0000-0000-0000-0000000000e6','company_admin','suspended','aw-6@example.test');
 insert into iam.memberships(id,tenant_id,user_id,member_role,email) values
  ('c2000000-0000-0000-0000-0000000000e1','c1000000-0000-0000-0000-0000000000e1','c0000000-0000-0000-0000-0000000000e1','company_admin','aw-1@example.test'),
  ('c2000000-0000-0000-0000-0000000000e2','c1000000-0000-0000-0000-0000000000e1','c0000000-0000-0000-0000-0000000000e2','company_superadmin','aw-2@example.test'),
@@ -54,9 +57,7 @@ select extensions.is(
 
 -- A caller with no active membership in the company gets an error, never an empty list that reads as
 -- "no capabilities" and hides the difference between a bug and a closed door.
-select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e4',true);
-insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
- ('c2000000-0000-0000-0000-0000000000e9','c1000000-0000-0000-0000-0000000000e1','c0000000-0000-0000-0000-0000000000e4','company_admin','suspended','aw-4@example.test');
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e6',true);
 select extensions.throws_ok(
   $q$select * from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1')$q$,
   '42501', null, 'a suspended membership is refused rather than answered with an empty envelope');

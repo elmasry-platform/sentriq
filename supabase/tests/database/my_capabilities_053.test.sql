@@ -7,9 +7,12 @@ select extensions.plan(11);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at)
 select ('c0000000-0000-0000-0000-0000000000f'||i)::uuid,'authenticated','authenticated','mc-'||i||'@example.test',now(),now(),now()
-  from generate_series(1,4) i;
+  from generate_series(1,5) i;
 insert into core.tenants(id,name,created_by) values
  ('c1000000-0000-0000-0000-0000000000f1','Envelope','c0000000-0000-0000-0000-0000000000f2');
+-- f5 holds only a suspended membership, so it is the caller with no active membership in the company.
+insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
+ ('c2000000-0000-0000-0000-0000000000f5','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f5','company_admin','suspended','mc-5@example.test');
 insert into iam.memberships(id,tenant_id,user_id,member_role,email) values
  ('c2000000-0000-0000-0000-0000000000f1','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f1','company_admin','mc-1@example.test'),
  ('c2000000-0000-0000-0000-0000000000f2','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f2','company_superadmin','mc-2@example.test'),
@@ -63,7 +66,7 @@ select extensions.is(
   (select explicit_deny_reason from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='hse.forms.manage'),
   'Segregation of duties', 'the deny reason reaches the client, which is what the screen shows');
 
-select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000f4',true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000f5',true);
 select extensions.throws_ok(
   $q$select * from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1')$q$,
   '42501', null, 'a suspended membership is refused rather than answered with an empty envelope');
