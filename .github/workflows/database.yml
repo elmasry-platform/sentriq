@@ -162,7 +162,8 @@ jobs:
         if: steps.creds.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          bash scripts/migration_plan.sh compare "$RUNNER_TEMP/pending.txt" "$RUNNER_TEMP/expected.txt"
+          bash scripts/migration_plan.sh compare "$RUNNER_TEMP/pending.txt" "$RUNNER_TEMP/expected.txt" \
+            --refresh "$RUNNER_TEMP/ledger-fresh.txt"
 
       - name: Report the verified pending set
         if: steps.creds.outputs.ready == 'true'
@@ -268,7 +269,8 @@ jobs:
         if: steps.creds.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          bash scripts/migration_plan.sh compare "$RUNNER_TEMP/pending.txt" "$RUNNER_TEMP/expected.txt"
+          bash scripts/migration_plan.sh compare "$RUNNER_TEMP/pending.txt" "$RUNNER_TEMP/expected.txt" \
+            --refresh "$RUNNER_TEMP/ledger-fresh.txt"
 
       - name: Apply the expected migrations
         if: steps.creds.outputs.ready == 'true' && steps.expected.outputs.count != '0'

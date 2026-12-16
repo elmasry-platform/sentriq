@@ -400,6 +400,41 @@ else
   bad "two empty sets pass, so a push with no migrations applies nothing" "rc=$RC err=$ERR"
 fi
 
+# ---------------------------------------------------------------- compare: the race and its refusals
+
+# The benign race: the dry run lists fewer pending versions than the push introduces because another run
+# applied one of them between the ledger read and the dry run. The fresh ledger explains it, so it passes.
+printf '202612050004_later.sql\n' > "$TMP/expected-race"
+printf '' > "$TMP/pending-race"
+printf '202612050004\n202612050002\n' > "$TMP/ledger-race"
+printf '202612050002\n' > "$TMP/ledger-no-race"
+run "$PLAN" compare "$TMP/pending-race" "$TMP/expected-race" --ledger "$TMP/ledger-race"
+if [ "$RC" -eq 0 ] && printf '%s' "$ERR" | grep -q "already applied by another run.*202612050004_later.sql"; then
+  ok "the benign race passes and names the version another run applied"
+else
+  bad "the benign race passes and names the version another run applied" "rc=$RC err=$ERR"
+fi
+
+# The same shape without evidence that the version landed: refuse, because "not pending" could mean the
+# migration was never applied rather than applied elsewhere.
+run "$PLAN" compare "$TMP/pending-race" "$TMP/expected-race" --ledger "$TMP/ledger-no-race"
+if [ "$RC" -eq 0 ]; then
+  bad "a version missing from both the dry run and the ledger is rejected" "rc=$RC"
+else
+  ok "a version missing from both the dry run and the ledger is rejected"
+fi
+
+# The direction that is never tolerated: a pending migration this push did not introduce.
+printf '202612050002_carried_by_main.sql\n202612050004_this_push.sql\n' > "$TMP/pending-ahead"
+printf '202612050004_this_push.sql\n' > "$TMP/expected-ahead"
+run "$PLAN" compare "$TMP/pending-ahead" "$TMP/expected-ahead" --ledger "$TMP/ledger-race"
+if [ "$RC" -eq 3 ] && printf '%s' "$ERR" | grep -q "202612050002_carried_by_main.sql" \
+   && printf '%s' "$ERR" | grep -q "Remedy:"; then
+  ok "a migration the push did not introduce is refused, named, and given a remedy"
+else
+  bad "a migration the push did not introduce is refused, named, and given a remedy" "rc=$RC err=$ERR"
+fi
+
 # ---------------------------------------------------------------- summary
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
