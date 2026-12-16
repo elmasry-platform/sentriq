@@ -61,7 +61,7 @@ set local session_replication_role = origin;
 alter table hse.corrective_actions alter column code set not null;
 alter table hse.corrective_actions alter column created_date set not null;
 
-create unique index if not exists corrective_actions_code_key on hse.corrective_actions (code);
+create unique index if not exists corrective_actions_code_key on hse.corrective_actions (tenant_id, code);
 
 alter table hse.corrective_actions drop constraint if exists corrective_actions_priority_check;
 alter table hse.corrective_actions add constraint corrective_actions_priority_check

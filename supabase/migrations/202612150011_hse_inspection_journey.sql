@@ -63,7 +63,10 @@ set local session_replication_role = origin;
 
 alter table hse.inspections alter column code set not null;
 
-create unique index if not exists inspections_code_key on hse.inspections (code);
+-- A code is numbered per tenant, so its uniqueness is per tenant too: the shape
+-- sites, org_units and people already use. Unique on code alone fails the moment a
+-- second tenant's numbering reaches the same number.
+create unique index if not exists inspections_code_key on hse.inspections (tenant_id, code);
 
 -- Old and new vocabularies both stay valid; the mapping from the approval
 -- chain's values to the journey's is done by the API layer, not by rejecting

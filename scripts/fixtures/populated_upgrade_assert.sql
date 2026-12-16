@@ -41,6 +41,16 @@ begin
     raise exception 'only % of the five legacy templates got a code', v;
   end if;
 
+  -- The two tenants must be carrying the same codes, or the run proves nothing about
+  -- the per-tenant indexes.
+  select count(*)::text into v from (
+    select code from hse.inspections where tenant_id = 'f1100001-0000-0000-0000-00000000b001'
+    intersect
+    select code from hse.inspections where tenant_id = 'f1200002-0000-0000-0000-00000000b002') x;
+  if v = '0' then
+    raise exception 'the two tenants share no inspection code, so the per-tenant index was never exercised';
+  end if;
+
   raise notice 'populated upgrade: the chain applied over % form templates, % inspections, % findings, % actions, % tenants, and no row changed state',
     (select count(*) from hse.form_templates where tenant_id = 'f1100001-0000-0000-0000-00000000b001'),
     (select count(*) from hse.inspections where tenant_id = 'f1100001-0000-0000-0000-00000000b001'),

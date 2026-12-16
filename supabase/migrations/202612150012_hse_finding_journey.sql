@@ -57,7 +57,7 @@ alter table hse.findings alter column code set not null;
 alter table hse.findings alter column severity set not null;
 alter table hse.findings alter column raised_date set not null;
 
-create unique index if not exists findings_code_key on hse.findings (code);
+create unique index if not exists findings_code_key on hse.findings (tenant_id, code);
 
 alter table hse.findings drop constraint if exists findings_severity_check;
 alter table hse.findings add constraint findings_severity_check
