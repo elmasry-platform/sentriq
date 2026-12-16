@@ -25,6 +25,10 @@ alter table hse.corrective_actions add column if not exists last_return_reason t
 alter table hse.corrective_actions add column if not exists source_finding_code text;
 alter table hse.corrective_actions add column if not exists source_inspection_code text;
 
+-- A data migration has no signed-in actor for the row guard; the backfills run
+-- with triggers off, the way the suite's fixtures do.
+set local session_replication_role = replica;
+
 update hse.corrective_actions a
    set code = 'ACT-' || lpad(((select count(*) from hse.corrective_actions b
                                 where b.tenant_id = a.tenant_id
@@ -51,6 +55,8 @@ update hse.corrective_actions a
    set source_inspection_code = i.code
   from hse.inspections i
  where i.id = a.inspection_id and a.source_inspection_code is null;
+
+set local session_replication_role = origin;
 
 alter table hse.corrective_actions alter column code set not null;
 alter table hse.corrective_actions alter column created_date set not null;

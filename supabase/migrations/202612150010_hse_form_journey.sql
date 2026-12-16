@@ -32,10 +32,16 @@ create unique index if not exists form_templates_tenant_code_revision_key
   on hse.form_templates (tenant_id, code, revision);
 
 -- Both vocabularies stay valid: the approval chain's five values and the
--- journey's three. Nothing that exists today is rejected.
+-- journey's four. Nothing that exists today is rejected, and no row is rewritten:
+-- the deployed database holds templates in in_approval and retired, and the base
+-- approval trigger still reads and writes in_approval, so a list that omits them
+-- fails the whole migration on a populated database. A narrow list here was the
+-- first statement this branch ever failed on outside CI, which only ever ran the
+-- chain against an empty database.
 alter table hse.form_templates drop constraint if exists form_templates_status_check;
 alter table hse.form_templates add constraint form_templates_status_check
-  check (status in ('draft','submitted','in_review','returned','approved','published','archived'));
+  check (status in ('draft','in_approval','submitted','in_review','returned','approved',
+                    'published','retired','archived'));
 
 create index if not exists form_templates_source_idx
   on hse.form_templates (source_template_id)
