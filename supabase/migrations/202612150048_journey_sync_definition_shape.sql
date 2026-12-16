@@ -466,4 +466,8 @@ begin
   return jsonb_build_object('id', v_id, 'code', v_code, 'status', 'in_progress', 'responses', v_resp);
 end $$;
 
+-- 043 pinned every SECURITY DEFINER routine to an empty search_path, and replacing the body above
+-- would otherwise restore the inline one from 202612150024 and fail the security catalog check.
+alter function api.hse_inspection_start(uuid, uuid, uuid, text, uuid, text) set search_path = '';
+
 commit;
