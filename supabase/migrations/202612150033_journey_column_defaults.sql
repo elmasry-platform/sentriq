@@ -29,7 +29,7 @@ create or replace function private.assign_code() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   if new.code is null
-     or coalesce(nullif(regexp_replace(new.code, '^[A-Z]+-([0-9]{4}-)?', ''), '')::bigint, 0) >= 1000000 then
+     or new.code ~ '^[A-Z]+-([0-9]{4}-)?[1-8][0-9]{6}$' then
     new.code := private.next_code(tg_argv[0], new.tenant_id);
   end if;
   return new;
