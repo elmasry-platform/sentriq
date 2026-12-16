@@ -28,6 +28,10 @@ alter table hse.findings add column if not exists source_question_ar text;
 alter table hse.findings add column if not exists source_answer text;
 alter table hse.findings add column if not exists linked_action_ids uuid[] not null default '{}';
 
+-- A data migration has no signed-in actor for the row guard; the backfills run
+-- with triggers off, the way the suite's fixtures do.
+set local session_replication_role = replica;
+
 update hse.findings f
    set code = 'FND-' || lpad(((select count(*) from hse.findings g
                                 where g.tenant_id = f.tenant_id
@@ -46,6 +50,8 @@ update hse.findings f
   from hse.inspections i
  where i.id = f.inspection_id
    and (f.source_inspection_code is null or f.source_form_revision is null);
+
+set local session_replication_role = origin;
 
 alter table hse.findings alter column code set not null;
 alter table hse.findings alter column severity set not null;

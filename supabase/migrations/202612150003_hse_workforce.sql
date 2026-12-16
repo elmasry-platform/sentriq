@@ -28,6 +28,16 @@ alter table hse.person_engagements add column if not exists internal_supervisor_
 alter table hse.person_engagements add column if not exists needs_contractor_remediation boolean not null default false;
 alter table hse.person_engagements add column if not exists start_date date;
 
+-- The base constraint admits only the five old values, so it goes before the rows
+-- are translated: a populated database fails here otherwise, and CI, which builds
+-- from empty, never sees it. The new constraint comes back below, as the union of
+-- both vocabularies, so nothing that exists is rejected.
+alter table hse.person_engagements drop constraint if exists person_engagements_engagement_type_check;
+
+-- A data migration has no signed-in actor, and the base trigger on this table
+-- refuses a write without one. The rows are translated with triggers off, the way
+-- the suite's own fixtures do it; the constraints still apply.
+set local session_replication_role = replica;
 update hse.person_engagements
    set engagement_type = case engagement_type
          when 'employee' then 'direct_employee'
@@ -40,6 +50,8 @@ update hse.person_engagements
 update hse.person_engagements
    set start_date = (starts_at at time zone 'UTC')::date
  where start_date is null;
+set local session_replication_role = origin;
+
 
 alter table hse.person_engagements drop constraint if exists person_engagements_engagement_type_check;
 alter table hse.person_engagements add constraint person_engagements_engagement_type_check

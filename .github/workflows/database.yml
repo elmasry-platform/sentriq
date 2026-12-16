@@ -30,6 +30,14 @@ jobs:
         run: supabase db reset --local
       - name: Catalogue snapshot is current
         run: ./scripts/export_catalog_snapshot.sh --check
+      # CI has always built the schema from nothing, so a constraint that rejects a
+      # value the deployed database already holds passes every test and fails the
+      # deploy. This run seeds the older vocabularies first and applies the whole
+      # chain over them.
+      - name: The chain applies to a populated database
+        run: |
+          eval "$(supabase status -o env)"
+          DB_URL="$DB_URL" ./scripts/test_populated_upgrade.sh
       - name: Run pgTAP on the fresh database
         run: supabase test db --local
       - name: Run F-01 and F-02 security regression probes

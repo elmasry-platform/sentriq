@@ -25,6 +25,11 @@ alter table hse.inspections add column if not exists responses jsonb not null de
 alter table hse.inspections add column if not exists derived_finding_ids uuid[] not null default '{}';
 alter table hse.inspections add column if not exists review_note text;
 
+-- The backfills below write rows that already exist, and a data migration has no
+-- signed-in actor for the update guard. They run with triggers off, the way the
+-- suite's fixtures do; the constraints still apply.
+set local session_replication_role = replica;
+
 update hse.inspections i
    set code = 'INS-' || to_char(coalesce(i.created_at, now()), 'YYYY') || '-'
               || lpad(((select count(*) from hse.inspections j
@@ -53,6 +58,8 @@ update hse.inspections i
   from iam.memberships m
  where m.id = i.inspector_membership_id
    and i.inspector_name is null;
+
+set local session_replication_role = origin;
 
 alter table hse.inspections alter column code set not null;
 
