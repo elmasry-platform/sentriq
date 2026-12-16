@@ -29,11 +29,16 @@ alter table hse.corrective_actions add column if not exists source_inspection_co
 -- with triggers off, the way the suite's fixtures do.
 set local session_replication_role = replica;
 
-update hse.corrective_actions a
-   set code = 'ACT-' || lpad(((select count(*) from hse.corrective_actions b
-                                where b.tenant_id = a.tenant_id
-                                  and (b.created_at, b.id) <= (a.created_at, a.id)) + 100)::text, 3, '0')
- where a.code is null;
+with base as (
+  select distinct tenant_id, private.code_sequence('action', tenant_id) as b
+    from hse.corrective_actions where code is null
+), numbered as (
+  select r.id, b.b + row_number() over (partition by r.tenant_id order by r.created_at, r.id) as n
+    from hse.corrective_actions r join base b on b.tenant_id = r.tenant_id
+   where r.code is null
+)
+update hse.corrective_actions r set code = private.format_code('action', numbered.n::int)
+  from numbered where numbered.id = r.id;
 
 update hse.corrective_actions set assignee_id = owner_membership_id where assignee_id is null;
 update hse.corrective_actions set created_date = (created_at at time zone 'UTC')::date where created_date is null;

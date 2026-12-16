@@ -19,12 +19,7 @@ begin
   select * into t from hse.public_form_templates where id = p_template and is_active;
   if not found then raise exception 'template_not_found' using errcode='P0002'; end if;
 
-  select coalesce(count(*),0) + 1 into v_seq from hse.form_templates where tenant_id = p_tenant;
-  v_code := 'FRM-' || lpad(v_seq::text, 3, '0');
-  while exists (select 1 from hse.form_templates where tenant_id = p_tenant and code = v_code) loop
-    v_seq := v_seq + 1;
-    v_code := 'FRM-' || lpad(v_seq::text, 3, '0');
-  end loop;
+  v_code := private.next_code('template', p_tenant);
 
   insert into hse.form_templates(tenant_id, title, category, status, revision, definition,
                                  owner_membership_id, created_by, code, source_template_id,
@@ -94,8 +89,7 @@ begin
   if not found then raise exception 'site_not_in_tenant' using errcode='22023'; end if;
 
   perform pg_advisory_xact_lock(hashtext('hse.inspection.' || p_tenant::text));
-  select coalesce(count(*),0) + 101 into v_seq from hse.inspections where tenant_id = p_tenant;
-  v_code := 'INS-' || to_char(current_date,'YYYY') || '-' || lpad(v_seq::text, 3, '0');
+  v_code := private.next_code('inspection', p_tenant);
 
   v_resp := coalesce((
     select jsonb_agg(jsonb_build_object(
@@ -197,8 +191,7 @@ begin
      where coalesce((e->>'flagged')::boolean, false)
   loop
     perform pg_advisory_xact_lock(hashtext('hse.finding.' || i.tenant_id::text));
-    select coalesce(count(*),0) + 201 into v_seq from hse.findings where tenant_id = i.tenant_id;
-    v_code := 'FND-' || lpad(v_seq::text, 3, '0');
+    v_code := private.next_code('finding', i.tenant_id);
 
     insert into hse.findings(tenant_id, site_id, inspection_id, question_id, title, title_ar, description,
                              description_ar, priority, severity, status, created_by, code, owner_id, owner_name,
@@ -285,8 +278,7 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtext('hse.action.' || f.tenant_id::text));
-  select coalesce(count(*),0) + 101 into v_seq from hse.corrective_actions where tenant_id = f.tenant_id;
-  v_code := 'ACT-' || lpad(v_seq::text, 3, '0');
+  v_code := private.next_code('action', f.tenant_id);
 
   select display_name into a_name from iam.memberships where id = p_assignee;
   select display_name into r_name from iam.memberships where id = p_reviewer;

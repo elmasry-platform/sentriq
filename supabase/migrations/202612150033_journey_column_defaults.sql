@@ -13,13 +13,35 @@
 begin;
 
 alter table hse.form_templates alter column code
-  set default ('FRM-' || lpad((floor(random() * 1000000))::int::text, 6, '0'));
+  drop default;
 alter table hse.inspections alter column code
-  set default ('INS-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)));
+  drop default;
 alter table hse.findings alter column code
-  set default ('FND-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)));
+  drop default;
 alter table hse.corrective_actions alter column code
-  set default ('ACT-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)));
+  drop default;
+-- The code columns have no default: a default cannot see the row's tenant, and a
+-- code has to be unique within one. A before-insert trigger fills it from the one
+-- generator instead, so a direct insert and an RPC mint the same scheme.
+create or replace function private.assign_code() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.code is null then
+    new.code := private.next_code(tg_argv[0], new.tenant_id);
+  end if;
+  return new;
+end $$;
+revoke all on function private.assign_code() from public, anon, authenticated;
+
+drop trigger if exists a_assign_code on hse.form_templates;
+create trigger a_assign_code before insert on hse.form_templates for each row execute function private.assign_code('template');
+drop trigger if exists a_assign_code on hse.inspections;
+create trigger a_assign_code before insert on hse.inspections for each row execute function private.assign_code('inspection');
+drop trigger if exists a_assign_code on hse.findings;
+create trigger a_assign_code before insert on hse.findings for each row execute function private.assign_code('finding');
+drop trigger if exists a_assign_code on hse.corrective_actions;
+create trigger a_assign_code before insert on hse.corrective_actions for each row execute function private.assign_code('action');
+
 alter table hse.findings alter column severity set default 'medium';
 alter table hse.findings alter column raised_date set default current_date;
 alter table hse.corrective_actions alter column created_date set default current_date;
