@@ -80,11 +80,9 @@ returns text language sql stable set search_path = '' as $$
 
 -- The next code for a new row: one past the highest this tenant already holds.
 -- Placeholder codes live above this ceiling and are ignored when the next code is
--- computed, so a fixture row never pushes a tenant's numbering into the reserved range.
--- The code a row gets when the trigger cannot run (a fixture insert with triggers
--- off, which is how the suite seeds rows) is drawn from a reserved high range, so it
--- can never collide with a tenant's own numbering, which starts at 100.
-create sequence if not exists private.code_placeholder start with 1000000;
+-- computed, so a fixture row never pushes a tenant's numbering into the reserved
+-- range. They are drawn from random() rather than a sequence: a sequence in this
+-- schema would need a grant the API roles must not have.
 
 create or replace function private.next_code(p_kind text, p_tenant uuid)
 returns text language sql stable security definer set search_path = '' as $$

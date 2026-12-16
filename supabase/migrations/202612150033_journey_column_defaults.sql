@@ -13,13 +13,13 @@
 begin;
 
 alter table hse.form_templates alter column code
-  set default ('FRM-' || nextval('private.code_placeholder')::text);
+  set default ('FRM-' || (1000000 + floor(random() * 8000000)::int)::text);
 alter table hse.inspections alter column code
-  set default ('INS-' || to_char(current_date,'YYYY') || '-' || nextval('private.code_placeholder')::text);
+  set default ('INS-' || to_char(current_date,'YYYY') || '-' || (1000000 + floor(random() * 8000000)::int)::text);
 alter table hse.findings alter column code
-  set default ('FND-' || nextval('private.code_placeholder')::text);
+  set default ('FND-' || (1000000 + floor(random() * 8000000)::int)::text);
 alter table hse.corrective_actions alter column code
-  set default ('ACT-' || nextval('private.code_placeholder')::text);
+  set default ('ACT-' || (1000000 + floor(random() * 8000000)::int)::text);
 -- A default cannot see the row's tenant, and a code is unique within one, so the
 -- tenant's own code is minted by a before-insert trigger. The default still fires
 -- first, in a reserved high range that a tenant's numbering (from 100) never
