@@ -7,7 +7,7 @@
 -- a journey form, so all three went unnoticed. The flat-form case is here too, to prove it did
 -- not change.
 begin;
-select extensions.plan(11);
+select extensions.plan(15);
 grant usage on schema extensions to anon, authenticated, service_role;
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at)
@@ -31,10 +31,17 @@ insert into hse.form_templates(id,tenant_id,code,title,category,status,revision,
  ('d4480000-0000-0000-0000-000000000002','d1480000-0000-0000-0000-000000000001','FLT-048',
   '{"en":"Flat 048","ar":"مسطح ٠٤٨"}','hse','published',1,
   '{"questions":[{"id":"fq1","type":"boolean","title":{"en":"Safe?","ar":"آمن؟"},"required":false,"config":{},"conditions":[],"scoring":{"weight":1,"included":false}}]}'::jsonb,
+  'd2480000-0000-0000-0000-000000000001','d0480000-0000-0000-0000-000000000001'),
+ ('d4480000-0000-0000-0000-000000000003','d1480000-0000-0000-0000-000000000001','JRN-048B',
+  '{"en":"Journey 048B","ar":"رحلة ٠٤٨ب"}','hse','published',1,
+  '{"sections":[{"id":"s1","titleEn":"Section one","titleAr":"قسم","questionIds":["kq1","kq2"]}],"questions":[{"id":"kq1","sectionId":"s1","code":"K1","promptEn":"Any hazard?","promptAr":"خطر؟","defaultFindingSeverity":"high"},{"id":"kq2","sectionId":"s1","code":"K2","promptEn":"Notes","promptAr":"ملاحظات"}]}'::jsonb,
   'd2480000-0000-0000-0000-000000000001','d0480000-0000-0000-0000-000000000001');
 insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by,published_at) values
  ('d5480000-0000-0000-0000-000000000001','d1480000-0000-0000-0000-000000000001','d4480000-0000-0000-0000-000000000001',1,
   '{"definition":{"sections":[{"id":"s1","titleEn":"Section one","titleAr":"قسم","questions":[{"id":"jq1","code":"J1","promptEn":"Any hazard?","promptAr":"خطر؟","defaultFindingSeverity":"high"},{"id":"jq2","code":"J2","promptEn":"Notes","promptAr":"ملاحظات"}]}]}}'::jsonb,
+  'd0480000-0000-0000-0000-000000000001',now()),
+ ('d5480000-0000-0000-0000-000000000003','d1480000-0000-0000-0000-000000000001','d4480000-0000-0000-0000-000000000003',1,
+  '{"definition":{"sections":[{"id":"s1","titleEn":"Section one","titleAr":"قسم","questionIds":["kq1","kq2"]}],"questions":[{"id":"kq1","sectionId":"s1","code":"K1","promptEn":"Any hazard?","promptAr":"خطر؟","defaultFindingSeverity":"high"},{"id":"kq2","sectionId":"s1","code":"K2","promptEn":"Notes","promptAr":"ملاحظات"}]}}'::jsonb,
   'd0480000-0000-0000-0000-000000000001',now());
 
 create temp table j048 (key text primary key, value jsonb);
@@ -58,6 +65,21 @@ insert into j048 select 'submit', api.inspection_sync(jsonb_build_array(jsonb_bu
   'tenantId','d1480000-0000-0000-0000-000000000001','clientOpId','d6480000-0000-0000-0000-000000000002',
   'inspectionId',(select value->>'id' from j048 where key='start')::uuid,'op','submit',
   'expectedRevision',(select revision from hse.inspections where id=(select value->>'id' from j048 where key='start')::uuid))));
+
+-- the form-library shape (top-level questions, sections naming them by questionIds) through the
+-- runner route: start, save, submit
+insert into j048 select 'lib_start', api.hse_inspection_start('d1480000-0000-0000-0000-000000000001','d4480000-0000-0000-0000-000000000003',
+  'd3480000-0000-0000-0000-000000000001','Area C','d2480000-0000-0000-0000-000000000001','Library 048 inspection');
+insert into j048 select 'lib_save', api.hse_inspection_save_responses(
+  (select value->>'id' from j048 where key='lib_start')::uuid,
+  (select jsonb_agg(jsonb_build_object('questionId', r->>'questionId', 'value', case when r->>'questionId'='kq1' then 'yes' else 'checked' end,
+     'flagged', false, 'flagNote', null, 'evidence', '[]'::jsonb))
+     from jsonb_array_elements((select value->'responses' from j048 where key='lib_start')) r),
+  (select revision from hse.inspections where id=(select value->>'id' from j048 where key='lib_start')::uuid));
+insert into j048 select 'lib_submit', api.hse_inspection_submit(
+  (select value->>'id' from j048 where key='lib_start')::uuid,
+  (select answers from hse.inspections where id=(select value->>'id' from j048 where key='lib_start')::uuid),
+  (select revision from hse.inspections where id=(select value->>'id' from j048 where key='lib_start')::uuid));
 
 reset role;
 
@@ -88,6 +110,19 @@ select extensions.is(
 select extensions.is(
   (select count(*)::int from hse.sync_operations where inspection_id=(select value->>'id' from j048 where key='start')::uuid), 2,
   'both journey ops are logged in the sync log');
+select extensions.is(
+  jsonb_array_length((select value->'responses' from j048 where key='lib_start')), 2,
+  'a library-shape journey form starts with one response per question instead of an empty array');
+select extensions.is(
+  (select value->>'savedAt' from j048 where key='lib_save') is not null, true,
+  'the runner save route accepts answers against the seeded responses');
+select extensions.is(
+  (select status from hse.inspections where id=(select value->>'id' from j048 where key='lib_start')::uuid), 'completed',
+  'the runner submit route completes a library-shape journey inspection');
+select extensions.is(
+  jsonb_array_length((select answers from hse.inspections where id=(select value->>'id' from j048 where key='lib_start')::uuid)), 2,
+  'both runner answers are stored');
+
 select extensions.is(
   private.form_questions('{"sections":[{"questions":[{"id":"a"}]},{"questions":[{"id":"b"}]}]}'::jsonb)->1->>'id', 'b',
   'form_questions flattens sections in order');

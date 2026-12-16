@@ -386,4 +386,84 @@ begin
 end $f$;
 
 
+-- The response seed for a new inspection, from either definition shape.
+--
+-- A journey form is authored with its questions inside sections[].questions[]. The form library
+-- shape keeps a top-level questions array and names the members of each section by questionIds or
+-- by a question's sectionId. api.hse_inspection_start only read the first shape, so a form in the
+-- second started with an empty responses array and the runner then had no question to address:
+-- every answer came back unknown_question. This reads both, in section then question order, and
+-- the section titles travel with each seeded response.
+create or replace function private.form_response_seed(p_definition jsonb) returns jsonb
+language sql immutable set search_path = '' as $f$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'questionId', x.q->>'id', 'questionCode', x.q->>'code',
+    'sectionTitleEn', x.sec_en, 'sectionTitleAr', x.sec_ar,
+    'promptEn', x.q->>'promptEn', 'promptAr', x.q->>'promptAr',
+    'value', '', 'flagged', false, 'flagNote', null,
+    'suggestedSeverity', coalesce(x.q->>'defaultFindingSeverity', 'medium'),
+    'evidence', '[]'::jsonb) order by x.ord), '[]'::jsonb)
+  from (
+    select q, sec->>'titleEn' as sec_en, sec->>'titleAr' as sec_ar, si.ord * 1000 + qi.ord as ord
+      from jsonb_array_elements(coalesce(p_definition->'sections', '[]'::jsonb)) with ordinality si(sec, ord)
+      cross join lateral jsonb_array_elements(coalesce(sec->'questions', '[]'::jsonb)) with ordinality qi(q, ord)
+     where jsonb_typeof(p_definition->'questions') is distinct from 'array'
+    union all
+    select q, coalesce(sx.s->>'titleEn', ''), coalesce(sx.s->>'titleAr', ''), qi.ord
+      from jsonb_array_elements(p_definition->'questions') with ordinality qi(q, ord)
+      left join lateral (
+        select s from jsonb_array_elements(coalesce(p_definition->'sections', '[]'::jsonb)) s
+         where s->>'id' = q->>'sectionId'
+            or exists (select 1 from jsonb_array_elements(coalesce(s->'questionIds', '[]'::jsonb)) qid
+                        where qid #>> '{}' = q->>'id')
+         order by s->>'id' limit 1) sx on true
+     where jsonb_typeof(p_definition->'questions') = 'array'
+  ) x
+$f$;
+
+revoke all on function private.form_response_seed(jsonb) from public, anon;
+grant execute on function private.form_response_seed(jsonb) to authenticated, service_role;
+
+create or replace function api.hse_inspection_start(
+  p_tenant uuid, p_form uuid, p_site uuid, p_facility_area text, p_inspector uuid, p_title_en text default null
+) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare f hse.form_templates%rowtype; s core.sites%rowtype; v_id uuid; v_code text; v_seq int; v_resp jsonb;
+begin
+  if not private.journey_can(p_tenant, 'hse.inspections.create', p_site) then
+    raise exception 'capability_denied' using errcode='42501';
+  end if;
+  select * into f from hse.form_templates where id = p_form and tenant_id = p_tenant;
+  if not found then raise exception 'not_found' using errcode='P0002'; end if;
+  if f.status not in ('published','approved') then
+    raise exception 'form_not_published' using errcode='22023';
+  end if;
+  select * into s from core.sites where id = p_site and tenant_id = p_tenant;
+  if not found then raise exception 'site_not_in_tenant' using errcode='22023'; end if;
+
+  perform pg_advisory_xact_lock(hashtext('hse.inspection.' || p_tenant::text));
+  v_code := private.next_code('inspection', p_tenant);
+
+  v_resp := private.form_response_seed(f.definition);
+
+  insert into hse.inspections(tenant_id, site_id, template_id, form_version_id, title, inspector_membership_id,
+                              status, code, form_code, form_title_en, form_title_ar, form_revision,
+                              facility_area, inspector_name, title_ar, in_current_cohort,
+                              scheduled_date, responses)
+  values (p_tenant, p_site, p_form,
+          coalesce((select id from hse.form_versions where template_id = p_form order by version desc limit 1), p_form),
+          coalesce(p_title_en, f.title->>'en', 'Inspection'), p_inspector, 'draft', v_code,
+          f.code, f.title->>'en', f.title->>'ar', f.revision,
+          coalesce(p_facility_area, s.location), 
+          (select display_name from iam.memberships where id = p_inspector),
+          coalesce(p_title_en, f.title->>'ar', 'تفتيش'), true, current_date, v_resp)
+  returning id into v_id;
+
+  -- The existing insert guard only allows a new inspection to start as draft
+  -- or submitted, so the row is created as draft and moved to the journey's
+  -- in_progress in the same transaction.
+  update hse.inspections set status = 'in_progress', revision = revision + 1 where id = v_id;
+
+  return jsonb_build_object('id', v_id, 'code', v_code, 'status', 'in_progress', 'responses', v_resp);
+end $$;
+
 commit;
