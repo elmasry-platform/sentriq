@@ -207,12 +207,20 @@ begin
   raise exception 'invalid inspection workflow transition' using errcode = '23514';
 end $f$;
 
-create or replace function private.inspection_plan(p_old hse.inspections, p_new_answers jsonb) returns jsonb
-language plpgsql stable security definer set search_path = '' as $f$
+create or replace function private.inspection_plan(p_old hse.inspections, p_new_answers jsonb)
+returns jsonb language plpgsql stable security definer set search_path = '' as $f$
 declare
   v_snap jsonb; v_chain text[]; v_kept jsonb; v_prev jsonb; v_changed text[]; v_flags text[]; v_entry text; v_crit boolean;
-  v_resume boolean; v_none boolean; n1 jsonb; n2 jsonb;
+  v_resume boolean; n1 jsonb; n2 jsonb; v_insp_user uuid; v_base jsonb; v_cur jsonb; v_fq text[] := '{}'; v_gen boolean := false; v_all text[]; v_flag_changed text[]; v_unflag boolean; v_unchanged text[]; v_unc text[]; v_map jsonb;
 begin
+  if p_old.status in ('draft', 'returned') and exists (select 1 from hse.inspections x where x.id = p_old.id) then -- update route only: the insert guard also calls the plan for a row that does not exist yet (075 never blocked inserts)
+    select m.user_id into v_insp_user from iam.memberships m where m.id = p_old.inspector_membership_id and m.tenant_id = p_old.tenant_id;
+    if not private.has_default_reviewer(p_old.tenant_id, p_old.site_id, p_old.id, array_remove(array[v_insp_user, auth.uid()], null)) then
+      raise exception 'no_independent_reviewer' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('no_independent_reviewer'))::text,
+        hint = 'No independent reviewer is available. Ask the company to add a member with the final reviewer permission and access to this site, other than the inspector.';
+    end if;
+  end if;
+  perform private.inspection_evidence_refs_check(p_old.tenant_id, p_old.id, p_old.form_version_id, p_new_answers);
   select snapshot into v_snap from hse.form_versions where tenant_id = p_old.tenant_id and id = p_old.form_version_id;
   v_chain := private.inspection_chain(v_snap);
   v_crit := exists (select 1 from hse.findings f where f.tenant_id = p_old.tenant_id and f.inspection_id = p_old.id and f.priority = 'critical');
@@ -224,16 +232,47 @@ begin
   end if;
   select (h.answers_snapshot) into v_prev from hse.inspection_history h
    where h.tenant_id = p_old.tenant_id and h.inspection_id = p_old.id and h.event in ('submitted', 'resubmitted') order by h.revision desc, h.created_at desc, h.id desc limit 1;
-  n1 := private.inspection_norm(coalesce(v_prev, '[]'::jsonb)); n2 := private.inspection_norm(v_kept);
+  select coalesce(array_agg(e.id::text), '{}') into v_unc from hse.evidence_files e where e.tenant_id = p_old.tenant_id and e.inspection_id = p_old.id
+     and not (e.status = 'confirmed' and e.scan_state <> 'infected' and e.sha256 is not null);
+  select coalesce(jsonb_object_agg(e.id::text, to_jsonb('sha:' || e.sha256)), '{}'::jsonb) into v_map from hse.evidence_files e where e.tenant_id = p_old.tenant_id and e.inspection_id = p_old.id
+     and e.status = 'confirmed' and e.scan_state <> 'infected' and e.sha256 is not null;
+  n1 := private.inspection_cmp_answers(coalesce(v_prev, '[]'::jsonb), v_unc, v_map); n2 := private.inspection_cmp_answers(v_kept, v_unc, v_map);
   select coalesce(array_agg(k order by k), '{}') into v_changed from (select k from jsonb_object_keys(n1) k union select k from jsonb_object_keys(n2) k) s
    where n1->k is distinct from n2->k;
   select coalesce(r.flagged_question_ids, '{}') into v_flags from hse.inspection_reviews r
    where r.tenant_id = p_old.tenant_id and r.inspection_id = p_old.id and r.decision = 'returned' order by r.revision desc, r.created_at desc, r.id desc limit 1;
   v_flags := coalesce(v_flags, '{}');
-  v_none := coalesce(array_length(v_changed, 1), 0) = 0;
-  v_resume := v_none or (coalesce(array_length(v_flags, 1), 0) > 0 and v_changed <@ v_flags);
+  -- findings and evidence against the state at return (NULL baseline: skipped)
+  select h.state_snapshot into v_base from hse.inspection_history h
+   where h.tenant_id = p_old.tenant_id and h.inspection_id = p_old.id and h.event = 'returned' order by h.revision desc, h.created_at desc, h.id desc limit 1;
+  if v_base is not null then
+    v_cur := private.inspection_state_snapshot(p_old.tenant_id, p_old.id);
+    select coalesce(array_agg(distinct q) filter (where q is not null), '{}'), coalesce(bool_or(q is null), false) into v_fq, v_gen from (
+      select x->>'q' as q from jsonb_array_elements(v_cur->'findings') x where not ((v_base->'findings') @> jsonb_build_array(x))
+      union all
+      select y->>'q' from jsonb_array_elements(v_base->'findings') y where not ((v_cur->'findings') @> jsonb_build_array(y))
+      union all
+      select coalesce((select ff->>'q' from jsonb_array_elements(v_cur->'findings') ff where ff->>'id' = e->>'f' limit 1),
+                       (select a->>'questionId' from jsonb_array_elements(coalesce(v_kept, '[]'::jsonb)) a where jsonb_typeof(a->'value') = 'array' and (a->'value') @> to_jsonb(e->>'id') limit 1))
+        from jsonb_array_elements(v_cur->'evidence') e where not ((v_base->'evidence') @> jsonb_build_array(e - 'id'))) s;
+  end if;
+  select coalesce(array_agg(distinct k order by k), '{}') into v_all from unnest(v_changed || v_fq) k;
+  select coalesce(array_agg(k order by k), '{}') into v_flag_changed from unnest(v_all) k where k = any (v_flags);
+  v_unflag := v_gen or exists (select 1 from unnest(v_all) k where not (k = any (v_flags)));
+  if coalesce(array_length(v_flags, 1), 0) > 0 then
+    if coalesce(array_length(v_flag_changed, 1), 0) = 0 then
+      select coalesce(array_agg(k order by k), '{}') into v_unchanged from unnest(v_flags) k;
+      raise exception 'resubmit_no_real_change' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('resubmit_no_real_change', null, array_to_string(v_unchanged, ',')))::text;
+    end if;
+    v_resume := not v_unflag;
+  else
+    if coalesce(array_length(v_all, 1), 0) = 0 and not v_gen then
+      raise exception 'resubmit_no_real_change' using errcode = 'SY001', detail = jsonb_build_array(private.form_err('resubmit_no_real_change'))::text;
+    end if;
+    v_resume := false;
+  end if;
   return jsonb_build_object('event', 'resubmitted', 'stage', case when v_resume then p_old.current_stage else v_entry end,
-    'changed', to_jsonb(v_changed), 'flags', to_jsonb(v_flags), 'resumed', v_resume, 'noChange', v_none, 'previousStage', p_old.current_stage,
+    'changed', to_jsonb(v_all), 'flags', to_jsonb(v_flags), 'resumed', v_resume, 'noChange', false, 'previousStage', p_old.current_stage,
     'forced', false, 'kept', v_kept);
 end $f$;
 
