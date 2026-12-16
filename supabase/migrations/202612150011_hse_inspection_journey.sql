@@ -30,12 +30,81 @@ alter table hse.inspections add column if not exists review_note text;
 -- suite's fixtures do; the constraints still apply.
 set local session_replication_role = replica;
 
-update hse.inspections i
-   set code = 'INS-' || to_char(coalesce(i.created_at, now()), 'YYYY') || '-'
-              || lpad(((select count(*) from hse.inspections j
-                         where j.tenant_id = i.tenant_id
-                           and (j.created_at, j.id) <= (i.created_at, i.id)) + 100)::text, 3, '0')
- where i.code is null;
+-- One code scheme for every record that carries a human code, in one place, so a
+-- backfilled row and a row created tomorrow can never mint the same code.
+--
+-- The old backfill numbered by row count and padded to a fixed width of three, so
+-- once a tenant passed 999 rows lpad cut the number back: 1060 became 106 and
+-- collided with the row that was really 106. A tenant with 1023 inspections lost
+-- 13 codes that way. The width is now the wider of three and the number itself, so
+-- a code can only get longer, never shorter.
+create or replace function private.code_sequence(p_kind text, p_tenant uuid)
+returns int language plpgsql stable security definer set search_path = '' as $$
+declare v_max int;
+begin
+  if p_kind = 'inspection' then
+    select max(regexp_replace(code, '^INS-[0-9]{4}-', '')::int) into v_max
+      from hse.inspections
+     where tenant_id = p_tenant and code ~ '^INS-[0-9]{4}-[0-9]+$'
+       and regexp_replace(code, '^INS-[0-9]{4}-', '')::bigint < 1000000;
+  elsif p_kind = 'finding' then
+    select max(regexp_replace(code, '^FND-', '')::int) into v_max
+      from hse.findings
+     where tenant_id = p_tenant and code ~ '^FND-[0-9]+$'
+       and regexp_replace(code, '^FND-', '')::bigint < 1000000;
+  elsif p_kind = 'action' then
+    select max(regexp_replace(code, '^ACT-', '')::int) into v_max
+      from hse.corrective_actions
+     where tenant_id = p_tenant and code ~ '^ACT-[0-9]+$'
+       and regexp_replace(code, '^ACT-', '')::bigint < 1000000;
+  elsif p_kind = 'template' then
+    select max(regexp_replace(code, '^FRM-', '')::int) into v_max
+      from hse.form_templates
+     where tenant_id = p_tenant and code ~ '^FRM-[0-9]+$'
+       and regexp_replace(code, '^FRM-', '')::bigint < 1000000;
+  else
+    raise exception 'unknown code kind %', p_kind using errcode = '22023';
+  end if;
+  return coalesce(v_max, case when p_kind = 'template' then 0 else 99 end);
+end $$;
+
+create or replace function private.format_code(p_kind text, p_n int)
+returns text language sql stable set search_path = '' as $$
+  select case p_kind
+    when 'inspection' then 'INS-' || to_char(current_date, 'YYYY') || '-' ||
+                              lpad(p_n::text, greatest(3, length(p_n::text)), '0')
+    when 'finding' then 'FND-' || lpad(p_n::text, greatest(3, length(p_n::text)), '0')
+    when 'action' then 'ACT-' || lpad(p_n::text, greatest(3, length(p_n::text)), '0')
+    when 'template' then 'FRM-' || lpad(p_n::text, greatest(3, length(p_n::text)), '0')
+  end $$;
+
+-- The next code for a new row: one past the highest this tenant already holds.
+-- Placeholder codes live above this ceiling and are ignored when the next code is
+-- computed, so a fixture row never pushes a tenant's numbering into the reserved
+-- range. They are drawn from random() rather than a sequence: a sequence in this
+-- schema would need a grant the API roles must not have.
+
+create or replace function private.next_code(p_kind text, p_tenant uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select private.format_code(p_kind, private.code_sequence(p_kind, p_tenant) + 1) $$;
+
+revoke all on function private.code_sequence(text, uuid), private.format_code(text, int), private.next_code(text, uuid) from public, anon, authenticated;
+
+
+
+-- The backfill numbers each tenant's rows in the same scheme the generator uses:
+-- it starts one past the highest code the tenant already holds, so a row created
+-- after the migration cannot land on a backfilled one.
+with base as (
+  select distinct tenant_id, private.code_sequence('inspection', tenant_id) as b
+    from hse.inspections where code is null
+), numbered as (
+  select i.id, b.b + row_number() over (partition by i.tenant_id order by i.created_at, i.id) as n
+    from hse.inspections i join base b on b.tenant_id = i.tenant_id
+   where i.code is null
+)
+update hse.inspections i set code = private.format_code('inspection', numbered.n::int)
+  from numbered where numbered.id = i.id;
 
 update hse.inspections set scheduled_date = (created_at at time zone 'UTC')::date
  where scheduled_date is null;

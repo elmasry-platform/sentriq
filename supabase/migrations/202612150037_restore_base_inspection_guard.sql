@@ -153,8 +153,7 @@ begin
      where coalesce((e->>'flagged')::boolean, false)
   loop
     perform pg_advisory_xact_lock(hashtext('hse.finding.' || i.tenant_id::text));
-    select coalesce(count(*),0) + 201 into v_seq from hse.findings where tenant_id = i.tenant_id;
-    v_code := 'FND-' || lpad(v_seq::text, 3, '0');
+    v_code := private.next_code('finding', i.tenant_id);
 
     insert into hse.findings(tenant_id, site_id, inspection_id, question_id, title, title_ar, description,
                              description_ar, priority, severity, status, created_by, code, owner_id, owner_name,

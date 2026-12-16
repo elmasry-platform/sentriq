@@ -32,11 +32,16 @@ alter table hse.findings add column if not exists linked_action_ids uuid[] not n
 -- with triggers off, the way the suite's fixtures do.
 set local session_replication_role = replica;
 
-update hse.findings f
-   set code = 'FND-' || lpad(((select count(*) from hse.findings g
-                                where g.tenant_id = f.tenant_id
-                                  and (g.created_at, g.id) <= (f.created_at, f.id)) + 200)::text, 3, '0')
- where f.code is null;
+with base as (
+  select distinct tenant_id, private.code_sequence('finding', tenant_id) as b
+    from hse.findings where code is null
+), numbered as (
+  select r.id, b.b + row_number() over (partition by r.tenant_id order by r.created_at, r.id) as n
+    from hse.findings r join base b on b.tenant_id = r.tenant_id
+   where r.code is null
+)
+update hse.findings r set code = private.format_code('finding', numbered.n::int)
+  from numbered where numbered.id = r.id;
 
 update hse.findings set severity = priority where severity is null;
 update hse.findings set raised_date = (created_at at time zone 'UTC')::date where raised_date is null;

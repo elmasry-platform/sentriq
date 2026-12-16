@@ -122,5 +122,17 @@ select ('fa000000-0000-0000-0000-00000015'||lpad(n::text,4,'0'))::uuid, 'f120000
        'f0000000-0000-0000-0000-00000000a001'
   from (values (1,'open','low'),(2,'in_progress','medium'),(3,'closure_requested','high'),(4,'closed','critical')) st(n,status,priority);
 
+insert into hse.form_templates(id,tenant_id,title,category,status,owner_membership_id,created_by) values
+  ('f6000000-0000-0000-0000-000000021001','f1300003-0000-0000-0000-00000000b003','{"en":"bulk"}','audit','published','f2000000-0000-0000-0000-00000000c001','f0000000-0000-0000-0000-00000000a001');
+insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by) values
+  ('f7000000-0000-0000-0000-000000022001','f1300003-0000-0000-0000-00000000b003','f6000000-0000-0000-0000-000000021001',1,'{}'::jsonb,'f0000000-0000-0000-0000-00000000a001');
+insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id,status,submitted_at,created_at)
+select ('fb000000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid, 'f1300003-0000-0000-0000-00000000b003',
+       'f3000000-0000-0000-0000-00000000d001',
+       'f6000000-0000-0000-0000-000000021001','f7000000-0000-0000-0000-000000022001',
+       'Bulk inspection '||n, 'f2000000-0000-0000-0000-00000000c003','draft',null,
+       timestamptz '2026-01-01 00:00:00+00' + (n || ' minutes')::interval
+  from generate_series(1,1023) n;
+
 set local session_replication_role = origin;
 commit;
