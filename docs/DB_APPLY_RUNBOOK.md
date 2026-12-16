@@ -54,3 +54,15 @@ The 074 REAL apply (it changes how drafts are cancelled) and the rollbacks of 06
 - Storage move: the Worker moves an infected object from the evidence bucket to the quarantine bucket with an update that changes bucket_id (policy sentriq_evidence_worker_move). If the Storage API refuses that move on the hosted project (not verified), the fallback is copy (insert into the quarantine bucket) then delete from the evidence bucket. Both are already allowed by the 086 policies (quarantine insert, delete in both buckets). Report quarantine_done only after the object is gone from the evidence bucket.
 - Infected after confirm: a confirmed file reported infected becomes rejected, is quarantined and kept 30 days (tests Q33 to Q35).
 - Known gap (tests Q36 to Q39, behaviour documented, not changed): if a newer version that superseded an older one is later reported infected, the newer file is rejected and quarantined, but the older file stays marked superseded (superseded_by still points to the rejected file) and stays hidden from reviewers. The target then shows no current evidence until a new upload. Restoring the older file is a design decision (it changes confirmed evidence) and is not in 084 to 086.
+
+## Deploy timing: identical code can pass or fail on the clock alone
+
+A deploy's pending set is read from the remote ledger and then compared with what the push introduces. When two pushes land close together, the second one's check can look before the first one's deploy has written its version, and the same commit then refuses for a reason that has nothing to do with the code.
+
+Seen twice on 2026-12-16:
+- Run 49841548153 (main, head efd6bae): pooler-dry-run read the ledger at 170 rows, head 202612150048, and refused with expected {050} against pending {049,050}. Run 49838831807's deploy applied 049 at 16:11Z, four minutes later, and that run's own deploy then applied 050 cleanly.
+- PR #59 failed the same check twice on identical code: once because 052 was on main but not yet applied, and once because the run read the ledger at 172 rows, head 202612150050, minutes before 052's deploy wrote 173.
+
+What the check now does about it: `compare` re-reads the remote ledger after the dry run and tolerates one direction only. If the dry run lists FEWER versions than the push introduces and the fresh ledger now holds them, it names them as applied by another run and continues. If the dry run lists a version the push did not introduce, it refuses, prints the versions, and states the remedy: that version needs its own explicit run, and retrying the same run will refuse again.
+
+What it still cannot fix: a merge that sits on main unapplied blocks the next deploy until its own deploy runs. That is by design, and it needs a person, not a retry.

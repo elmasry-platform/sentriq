@@ -30,7 +30,9 @@ usage:
   migration_plan.sh pending  <logfile>                   print the pending migrations the dry run listed (fails closed)
   migration_plan.sh ledger   <outfile>                   write the remote ledger versions, ascending (psql, fails closed)
   migration_plan.sh expected <before> <sha> <ledger>     print the migrations this push introduces that the ledger lacks
-  migration_plan.sh compare  <pending> <expected>        require the pending set to equal the expected set exactly
+  migration_plan.sh compare  <pending> <expected> [--refresh <ledger-out>] [--ledger <ledger>]
+                                                         require the pending set to be the set this push introduces,
+                                                         tolerating only versions another run already applied
 USAGE
   exit 2
 }
@@ -195,21 +197,79 @@ $bad"
 }
 
 cmd_compare() {
-  [ "$#" -eq 2 ] || usage
-  local pending=$1 expected=$2 pt et
+  local pending="" expected="" ledger="" refresh=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --ledger)   [ "$#" -ge 2 ] || usage; ledger=$2; shift 2 ;;
+      --refresh)  [ "$#" -ge 2 ] || usage; refresh=$2; shift 2 ;;
+      -*)         usage ;;
+      *)
+        if [ -z "$pending" ]; then pending=$1
+        elif [ -z "$expected" ]; then expected=$1
+        else usage
+        fi
+        shift ;;
+    esac
+  done
+  [ -n "$pending" ] && [ -n "$expected" ] || usage
   [ -f "$pending" ] || die 2 "the pending file $pending is missing"
   [ -f "$expected" ] || die 2 "the expected file $expected is missing"
-  pt=$(mktemp); et=$(mktemp)
+  local pt et mt
+  pt=$(mktemp); et=$(mktemp); mt=$(mktemp)
   sort -u "$pending" > "$pt"
   sort -u "$expected" > "$et"
+
+  # Direction one, never tolerated: a pending migration this push did not introduce.
+  comm -23 "$pt" "$et" > "$mt"
+  if [ -s "$mt" ]; then
+    local extra
+    extra=$(cat "$mt")
+    rm -f "$pt" "$et" "$mt"
+    die 3 "the dry run lists migrations this push does not introduce; refusing to apply anything:
+$extra
+Remedy: each version above is carried by the branch but is not introduced by this push, which means the remote ledger is behind it. It needs its own explicit run (the deploy of the commit that carries it, or a manual apply with approval) before this push can proceed. Retrying this run unchanged will refuse again."
+  fi
+
+  # Direction two, tolerated only when the remote now holds the versions the dry run did not list:
+  # another run applied them between the ledger read and the dry run.
+  comm -13 "$pt" "$et" > "$mt"
   local n
   n=$(grep -c . "$et" || true)
-  if ! diff -u --label "expected from this push" --label "pending according to the dry run" "$et" "$pt" >&2; then
-    rm -f "$pt" "$et"
-    die 3 "the pending set does not match the set this push introduces; refusing to apply anything"
+  if [ -s "$mt" ]; then
+    if [ -n "$refresh" ]; then
+      cmd_ledger "$refresh"
+      ledger=$refresh
+    fi
+    if [ -z "$ledger" ] || [ ! -f "$ledger" ]; then
+      local missing
+      missing=$(cat "$mt")
+      rm -f "$pt" "$et" "$mt"
+      die 3 "the dry run lists fewer migrations than this push introduces and there is no fresh ledger read to explain it; refusing to apply anything:
+$missing
+Remedy: re-run this job; if it refuses again, read the remote ledger by hand and compare it with the expected set."
+    fi
+    local unexplained="" name version
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      version=${name%%_*}
+      if grep -qx "$version" "$ledger"; then
+        note "already applied by another run between the ledger read and the dry run, subtracting: $name"
+      else
+        unexplained="$unexplained$name
+"
+      fi
+    done < "$mt"
+    if [ -n "$unexplained" ]; then
+      rm -f "$pt" "$et" "$mt"
+      die 3 "these migrations were expected pending but are neither pending nor in the remote ledger; refusing to apply anything:
+$unexplained
+Remedy: read the remote ledger by hand; if the version is missing, the deploy that carries it never ran and needs an explicit run."
+    fi
+    note "every migration the dry run no longer lists is already in the remote ledger"
   fi
-  rm -f "$pt" "$et"
-  note "pending set matches the expected set exactly: $n migration(s)"
+
+  rm -f "$pt" "$et" "$mt"
+  note "pending set matches the set this push introduces exactly: $n migration(s)"
 }
 
 cmd=${1:-}
