@@ -2,7 +2,7 @@
 -- usable Arabic label. A blank or English-copied label is what puts a Latin string
 -- on an Arabic screen, so each of those is a failure, not a warning.
 begin;
-select extensions.plan(11);
+select extensions.plan(13);
 
 select extensions.is((select count(*)::int from iam.permission_catalog
             where label_ar is null or btrim(label_ar) = ''), 0,
@@ -57,5 +57,13 @@ select extensions.is((select string_agg(permission_key || '=' || label_ar, ',' o
                       where permission_key in ('contractors','engagements','hse.actions.close_review.critical')),
   'contractors=إدارة شركات المقاولين,engagements=إدارة ارتباطات الأفراد,hse.actions.close_review.critical=اعتماد إغلاق الإجراءات الحرجة',
   'T11 the three capabilities that came back in English carry their Arabic label through the RPC');
+
+select extensions.is((select count(*)::int from api.list_permission_catalog()
+            where module_label_ar is null or btrim(module_label_ar) = ''), 0,
+  'T12 every row the RPC returns carries its module''s non-blank Arabic label');
+
+select extensions.is((select count(*)::int from api.list_permission_catalog()
+            where module_label_ar !~ '[ء-ي]'), 0,
+  'T13 every module Arabic label the RPC returns contains Arabic letters');
 
 rollback;
