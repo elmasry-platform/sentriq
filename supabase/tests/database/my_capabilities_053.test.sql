@@ -3,7 +3,7 @@
 -- company_admin, a company_superadmin, an inspector, a suspended membership, and two decisions (an expired
 -- allow and an explicit deny) so all three effective values are exercised.
 begin;
-select extensions.plan(10);
+select extensions.plan(11);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at)
 select ('c0000000-0000-0000-0000-0000000000f'||i)::uuid,'authenticated','authenticated','mc-'||i||'@example.test',now(),now(),now()
