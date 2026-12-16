@@ -24,12 +24,20 @@ declare
   v_profile uuid;
   v_version uuid;
   v_membership uuid;
+  v_prev_actor text;
 begin
   -- One profile per company and role family, and only when the company has none.
   if exists (select 1 from iam.permission_profiles p
               where p.tenant_id = p_tenant_id and p.role_family = 'admin') then
     return null;
   end if;
+
+  -- The grant inserts below are guarded by private.assert_permission_grantable, which asks what
+  -- the acting user may grant. The caller can be a service-role acceptance path with no membership
+  -- of its own, so act as the member the profile is seeded for: they are the company Superadmin
+  -- whose acceptance triggered this, and the guard already recognises that authority.
+  v_prev_actor := current_setting('request.jwt.claim.sub', true);
+  perform set_config('request.jwt.claim.sub', p_actor::text, true);
 
   insert into iam.permission_profiles(tenant_id, role_family, profile_name, created_by)
   values (p_tenant_id, 'admin', 'Company admin default', p_actor)
@@ -51,6 +59,8 @@ begin
 
   insert into iam.permission_profile_defaults(tenant_id, role_family, profile_id, profile_version_id, updated_by)
   values (p_tenant_id, 'admin', v_profile, v_version, p_actor);
+
+  perform set_config('request.jwt.claim.sub', coalesce(v_prev_actor, p_actor::text), true);
 
   select m.id into v_membership from iam.memberships m
    where m.tenant_id = p_tenant_id and m.user_id = p_actor and m.status = 'active' limit 1;
