@@ -22,11 +22,11 @@ select 'c1000000-0000-0000-0000-0000000000e1',k,now()-interval '1 day',now()+int
 
 set local role authenticated;
 
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000e1','role','authenticated')::text, true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e1',true);
 select extensions.is(
   (select count(*)::int from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1')),
-  (select count(*)::int from iam.permission_catalog),
-  'the envelope returns every catalogue key, so the workspace key is still listed');
+  (select count(*)::int from iam.permission_catalog where enabled),
+  'the envelope returns every enabled catalogue key, so the workspace key is still listed');
 select extensions.is(
   (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='core.workspace.access'),
   true, 'a company_admin can write the workspace');
@@ -34,27 +34,27 @@ select extensions.is(
   (select can_read from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='core.workspace.access'),
   true, 'a company_admin can read the workspace');
 select extensions.is(
-  (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='hse.inspections.create'),
-  false, 'the resolver change does not hand the admin any other key');
+  (select effective from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='hse.inspections.create'),
+  'denied', 'the resolver change does not hand the admin any other key');
 
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000e2','role','authenticated')::text, true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e2',true);
 select extensions.is(
   (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='core.workspace.access'),
   true, 'a company_superadmin keeps the workspace');
 
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000e3','role','authenticated')::text, true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e3',true);
 select extensions.is(
   (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='core.workspace.access'),
   false, 'an inspector does not inherit the workspace door');
 
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000e5','role','authenticated')::text, true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e5',true);
 select extensions.is(
   (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000e1') where capability_key='core.workspace.access'),
   false, 'a supervisor does not inherit the workspace door');
 
 -- A caller with no active membership in the company gets an error, never an empty list that reads as
 -- "no capabilities" and hides the difference between a bug and a closed door.
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000e4','role','authenticated')::text, true);
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000e4',true);
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) values
  ('c2000000-0000-0000-0000-0000000000e9','c1000000-0000-0000-0000-0000000000e1','c0000000-0000-0000-0000-0000000000e4','company_admin','suspended','aw-4@example.test');
 select extensions.throws_ok(

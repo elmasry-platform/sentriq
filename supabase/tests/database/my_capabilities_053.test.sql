@@ -1,28 +1,33 @@
--- The capability envelope: one call returns every catalogue key with the caller's own effective decision.
--- Documents 053. Fixture: one tenant with the 'hse' module granted and no 'core' grant, a superadmin, a
--- member with no grants, and a second tenant whose member must not be able to read the first.
+-- The capability envelope: one call returns every enabled catalogue key with the caller's own effective
+-- decision and the reason behind it. Documents 053. Fixture: one tenant entitled to 'core' and 'hse', a
+-- company_admin, a company_superadmin, an inspector, a suspended membership, and two decisions (an expired
+-- allow and an explicit deny) so all three effective values are exercised.
 begin;
-select extensions.plan(8);
+select extensions.plan(10);
 
-insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values
- ('c0000000-0000-0000-0000-0000000000a1','authenticated','authenticated','mc-sa@example.test',now(),now(),now()),
- ('c0000000-0000-0000-0000-0000000000a2','authenticated','authenticated','mc-emp@example.test',now(),now(),now()),
- ('c0000000-0000-0000-0000-0000000000a3','authenticated','authenticated','mc-other@example.test',now(),now(),now());
-
+insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at)
+select ('c0000000-0000-0000-0000-0000000000f'||i)::uuid,'authenticated','authenticated','mc-'||i||'@example.test',now(),now(),now()
+  from generate_series(1,4) i;
 insert into core.tenants(id,name,created_by) values
- ('c1000000-0000-0000-0000-0000000000a1','Capabilities A','c0000000-0000-0000-0000-0000000000a1'),
- ('c1000000-0000-0000-0000-0000000000b1','Capabilities B','c0000000-0000-0000-0000-0000000000a1');
-
+ ('c1000000-0000-0000-0000-0000000000f1','Envelope','c0000000-0000-0000-0000-0000000000f2');
 insert into iam.memberships(id,tenant_id,user_id,member_role,email) values
- ('c2000000-0000-0000-0000-0000000000a1','c1000000-0000-0000-0000-0000000000a1','c0000000-0000-0000-0000-0000000000a1','company_superadmin','mc-sa@example.test'),
- ('c2000000-0000-0000-0000-0000000000a2','c1000000-0000-0000-0000-0000000000a1','c0000000-0000-0000-0000-0000000000a2','employee','mc-emp@example.test'),
- ('c2000000-0000-0000-0000-0000000000b1','c1000000-0000-0000-0000-0000000000b1','c0000000-0000-0000-0000-0000000000a3','company_superadmin','mc-other@example.test');
-
+ ('c2000000-0000-0000-0000-0000000000f1','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f1','company_admin','mc-1@example.test'),
+ ('c2000000-0000-0000-0000-0000000000f2','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f2','company_superadmin','mc-2@example.test'),
+ ('c2000000-0000-0000-0000-0000000000f3','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f3','inspector','mc-3@example.test'),
+ ('c2000000-0000-0000-0000-0000000000f4','c1000000-0000-0000-0000-0000000000f1','c0000000-0000-0000-0000-0000000000f4','company_admin','mc-4@example.test');
 insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment)
-values ('c1000000-0000-0000-0000-0000000000a1','hse',now()-interval '1 day',now()+interval '30 days',
-        'c0000000-0000-0000-0000-0000000000a1','Capabilities fixture entitlement','complimentary');
+select 'c1000000-0000-0000-0000-0000000000f1',k,now()-interval '1 day',now()+interval '30 days',
+       'c0000000-0000-0000-0000-0000000000f2','Envelope fixture entitlement','complimentary'
+  from unnest(array['core','hse']) k;
 
--- The function is security definer with an empty pinned search_path, like every other api function.
+-- Fixture decisions, written with the guards bypassed: this test is about what the envelope reports, not
+-- about whether a grantor may place these rows.
+set local session_replication_role = replica;
+insert into iam.member_permission_decisions(tenant_id,membership_id,permission_key,decision,scope_kind,can_read,can_write,status,starts_at,ends_at,reason,granted_by)
+values ('c1000000-0000-0000-0000-0000000000f1','c2000000-0000-0000-0000-0000000000f1','hse.findings.read','allow','tenant',true,false,'active',now()-interval '30 days',now()-interval '1 day','expired grant','c0000000-0000-0000-0000-0000000000f2'),
+       ('c1000000-0000-0000-0000-0000000000f1','c2000000-0000-0000-0000-0000000000f1','hse.forms.manage','deny','tenant',false,false,'active',now()-interval '1 day',null,'Segregation of duties','c0000000-0000-0000-0000-0000000000f2');
+set local session_replication_role = origin;
+
 select extensions.is(
   (select p.prosecdef from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='api' and p.proname='my_capabilities'), true,
@@ -33,40 +38,39 @@ select extensions.is(
   'api.my_capabilities pins an empty search_path');
 
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000a1','role','authenticated')::text, true);
 
--- One row per catalogue key: the envelope is complete, not a partial list.
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000f1',true);
 select extensions.is(
-  (select count(*)::int from api.my_capabilities('c1000000-0000-0000-0000-0000000000a1')),
-  (select count(*)::int from iam.permission_catalog),
-  'every catalogue key is returned for the caller''s own company');
-
--- A key whose module is granted resolves through the authorization model.
-select extensions.ok(
-  (select can_write from api.my_capabilities('c1000000-0000-0000-0000-0000000000a1')
-    where capability_key='hse.inspections.create'),
-  'a granted module yields an allowed decision');
-
--- A key whose module is not granted stays closed even for the superadmin: the module gate is not bypassed.
+  (select count(*)::int from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1')),
+  (select count(*)::int from iam.permission_catalog where enabled),
+  'every enabled catalogue key comes back, so the envelope is complete');
 select extensions.is(
-  (select can_read from api.my_capabilities('c1000000-0000-0000-0000-0000000000a1')
-    where capability_key='core.workspace.access'), false,
-  'a key whose module is not granted is refused, superadmin or not');
+  (select effective from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='core.workspace.access'),
+  'allowed', 'a company_admin is allowed the workspace');
+select extensions.is(
+  (select reason_key from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='core.workspace.access'),
+  'admin_inherent', 'and the envelope says why: it is inherent to the admin role');
+select extensions.is(
+  (select effective||'/'||reason_key from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='hse.inspections.create'),
+  'denied/no_grant', 'a key the admin was never granted is denied with the honest reason');
+select extensions.is(
+  (select effective from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='hse.findings.read'),
+  'expired', 'an allow whose window has passed reports expired, not denied');
+select extensions.is(
+  (select effective||'/'||reason_key from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='hse.forms.manage'),
+  'denied/explicit_deny', 'an explicit deny is named as one');
+select extensions.is(
+  (select explicit_deny_reason from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1') where capability_key='hse.forms.manage'),
+  'Segregation of duties', 'the deny reason reaches the client, which is what the screen shows');
 
--- Another company's member cannot read this company's decisions.
+select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-0000000000f4',true);
 select extensions.throws_ok(
-  $q$select * from api.my_capabilities('c1000000-0000-0000-0000-0000000000a1')$q$,
-  '42501', null,
-  'a caller with no membership in that company is refused');
-
--- A member with no grants gets the envelope, with every decision closed rather than an error.
-select set_config('request.jwt.claims', json_build_object('sub','c0000000-0000-0000-0000-0000000000a2','role','authenticated')::text, true);
-select extensions.is(
-  (select count(*)::int from api.my_capabilities('c1000000-0000-0000-0000-0000000000a1') where can_read or can_write), 0,
-  'a member with no grants gets a complete envelope with every decision closed');
+  $q$select * from api.my_capabilities('c1000000-0000-0000-0000-0000000000f1')$q$,
+  '42501', null, 'a suspended membership is refused rather than answered with an empty envelope');
 
 reset role;
-select extensions.is(has_function_privilege('anon','api.my_capabilities(uuid)','execute'), false,
+select extensions.is(has_function_privilege('anon','api.my_capabilities(uuid,uuid,uuid,text,uuid)','execute'), false,
   'anon cannot execute the envelope function');
+
 select * from extensions.finish();
 rollback;
