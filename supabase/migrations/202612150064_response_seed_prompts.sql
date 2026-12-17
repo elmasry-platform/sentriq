@@ -1,3 +1,5 @@
+-- Renumbered from 202612150061: 062 was applied to staging before it, so a 061 file can never be pushed by this
+-- pipeline (it refuses a migration that sorts before the remote head, by design). The content is unchanged.
 -- A response seed carried no question text for a library-shaped form.
 --
 -- private.form_response_seed reads the question prompt from q->>'promptEn', which is how a journey-authored definition

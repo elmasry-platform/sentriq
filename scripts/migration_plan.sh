@@ -165,7 +165,10 @@ cmd_expected() {
   esac
   [ -f "$ledger" ] || die 2 "the ledger file $ledger is missing; read the remote ledger first"
   local added expected bad
-  added=$(git -C "$repo" diff --name-only --diff-filter=A "$before" "$sha" -- supabase/migrations)
+  # --no-renames: a migration renamed to a new version is a version this push introduces, and git otherwise
+  # reports it as R, which the added-only filter drops. That left a renumbered migration pending in the dry run
+  # and absent from the expected set, so the push was refused for a difference that was not real.
+  added=$(git -C "$repo" diff --no-renames --name-only --diff-filter=A "$before" "$sha" -- supabase/migrations)
   bad=$(printf '%s\n' "$added" | grep -v '^$' | grep -vE "$MIGRATION_RE" || true)
   if [ -n "$bad" ]; then
     die 2 "this push adds files under supabase/migrations that are not migrations:
