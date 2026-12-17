@@ -1,12 +1,6 @@
--- api.my_capabilities asked private.phase1_permission_allowed once per catalogue key for read and once for write:
--- 44 keys x 2 = 88 evaluations, each rebuilding the actor row, the grants union and the denies union from scratch,
--- and each re-reading the same module and feature entitlement state. Measured on staging for a company superadmin:
--- 2759 ms, which is what made every screen take seconds to paint.
---
--- This migration adds the set-based form of the same decision: the same CTEs, evaluated once, joined to the keys.
--- The envelope logic in api.my_capabilities is untouched; only where the two booleans come from changes.
---
--- Rollback: supabase/rollbacks/202612150060_my_capabilities_set_based.down.sql
+-- rollback for 202612150063: the parked set-based resolver back, exactly as 202612150060 created it.
+-- It has no caller; this exists so the drop is reversible, not because anything should use it.
+begin;
 
 create or replace function private.phase1_permission_allowed_set(
   p_tenant_id uuid,
@@ -130,3 +124,5 @@ $function$;
 
 comment on function private.phase1_permission_allowed_set(uuid, text[], uuid, uuid, boolean, text, uuid) is
   'The set-based form of private.phase1_permission_allowed: one pass over the named keys. api.my_capabilities calls this twice (read, write) instead of the per-key function 2 x catalogue times.';
+
+commit;
