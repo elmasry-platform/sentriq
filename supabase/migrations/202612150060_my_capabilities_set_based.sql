@@ -1,0 +1,11 @@
+-- SUPERSEDED AND EMPTIED. Do not put the body back.
+--
+-- This version added private.phase1_permission_allowed_set, a set-based form of the permission resolver. It was a
+-- parked experiment: on staging it measured 6.4 s against 3.0 s for the per-key function it was meant to replace, and
+-- the work that actually helped was caching and fewer calls, not this rewrite. It reached main by accident, inside the
+-- pull request that added api.my_platform_capabilities, so staging applied it and the ledger carries its row.
+--
+-- 202612150063 drops the function where it was applied, and a pgTAP assertion fails if it ever comes back. The file
+-- itself stays, empty, because the Supabase CLI refuses to push at all while the remote ledger carries a version with
+-- no local file ("Remote migration versions not found in local migrations directory"), and repairing the ledger would
+-- rewrite history this repository keeps. As an empty migration it cannot install anything in any environment.
