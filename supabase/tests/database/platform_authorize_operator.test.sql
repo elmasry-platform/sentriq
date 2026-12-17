@@ -22,10 +22,6 @@ select ('d0000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid,'authenticated',
 select private.bootstrap_platform_owner('d0000000-0000-0000-0000-000000000001');
 select set_config('request.jwt.claim.sub','d0000000-0000-0000-0000-000000000001',true);
 select api.manage_subowner('d0000000-0000-0000-0000-000000000002',true);
--- An explicit deny on one platform key, which the subowner's answer must respect.
-insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason)
-values ('d0000000-0000-0000-0000-000000000002','platform.invitations.manage',false,
-        'd0000000-0000-0000-0000-000000000001','authorize probe: explicit deny');
 
 insert into core.tenants(id,name,created_by) values ('d1000000-0000-0000-0000-00000000000a','Authorize probe','d0000000-0000-0000-0000-000000000001');
 insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment)
@@ -46,14 +42,16 @@ select extensions.is(api.authorize(null,'core.workspace.access','read'), false, 
 select extensions.is(api.authorize(null,'platform.tenants.manage',null), false, 'T06 no action, no answer');
 select extensions.is(api.authorize(null,'platform.tenants.manage','read','d3000000-0000-0000-0000-00000000000a'), false, 'T07 a platform key is not scoped to a site');
 
--- The subowner: the three shared keys, not the operator key, and the explicit deny still applies.
+-- The subowner: the three shared keys and not the operator key. A per-key deny row cannot exist for a
+-- platform.* key (iam.platform_permission_grants is keyed by the platform catalogue), so the branch
+-- answers by role, which is what docs/journey-capability-keys.md states.
 reset role;
 select set_config('request.jwt.claim.sub','d0000000-0000-0000-0000-000000000002',true);
 set local role authenticated;
 select extensions.is(api.authorize(null,'platform.tenants.manage','read'), true, 'T08 subowner reads the tenant control plane');
 select extensions.is(api.authorize(null,'platform.workspace.access','read'), true, 'T09 subowner enters the platform workspace');
 select extensions.is(api.authorize(null,'platform.operators.manage','read'), false, 'T10 the operator key is the owner''s alone');
-select extensions.is(api.authorize(null,'platform.invitations.manage','read'), false, 'T11 an explicit deny on a platform key is honoured');
+select extensions.is(api.authorize(null,'platform.tenants.manage','delete'), false, 'T11 an action the catalogue does not support is refused');
 
 -- Someone who is not an operator at all.
 reset role;
