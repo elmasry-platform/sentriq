@@ -163,4 +163,14 @@ begin
     'issuedAt', v.created_at, 'expiresAt', v.expires_at);
 end $function$;
 
+-- These three functions were already hardened away from PUBLIC execute by the definer migration; re-declaring them here
+-- must not leave them unreachable. A platform screen calls all three as the signed-in operator, so the grant is the
+-- same one the issue and status routes already carried.
+revoke all on function api.platform_invitation_issue(text, text, uuid, text, uuid) from public;
+revoke all on function api.platform_list_invitations(integer, integer) from public;
+revoke all on function api.platform_invitation_set_status(uuid, text, text, uuid) from public;
+grant execute on function api.platform_invitation_issue(text, text, uuid, text, uuid) to authenticated;
+grant execute on function api.platform_list_invitations(integer, integer) to authenticated;
+grant execute on function api.platform_invitation_set_status(uuid, text, text, uuid) to authenticated;
+
 commit;
