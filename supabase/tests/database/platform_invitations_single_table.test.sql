@@ -34,7 +34,7 @@ with issued as (
   select api.platform_invitation_issue('Probe Three','inv-probe-3@example.test','f1000000-0000-0000-0000-00000000001a','company_superadmin',gen_random_uuid()) as r
 )
 select extensions.is(
-  (select count(*) from issued, iam.invitations i
+  (select count(*)::int from issued, iam.invitations i
     where i.email='inv-probe-3@example.test' and i.token_hash = extensions.digest(issued.r->>'token','sha256')),
   1, 'T03 the returned token is the one stored as its hash');
 
