@@ -39,8 +39,15 @@ create table if not exists iam.platform_owner_sessions (
 
 create index if not exists platform_owner_sessions_live_idx
   on iam.platform_owner_sessions (operator_user_id, tenant_id, expires_at desc);
+-- The foreign key needs an index of its own: the live lookup above leads with the operator, so it does not cover a
+-- delete or update on core.tenants reaching these rows.
+create index if not exists platform_owner_sessions_tenant_idx
+  on iam.platform_owner_sessions (tenant_id);
 
+-- Enabled and forced, like every other table in the app schemas: no role bypasses it, not even the owner of the
+-- table, and only the security definer functions above read or write it.
 alter table iam.platform_owner_sessions enable row level security;
+alter table iam.platform_owner_sessions force row level security;
 revoke all on iam.platform_owner_sessions from public;
 revoke all on iam.platform_owner_sessions from anon, authenticated;
 
