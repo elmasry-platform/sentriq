@@ -111,7 +111,7 @@ create index if not exists corrective_actions_reviewer_person_idx
 create or replace function api.hse_action_create(
   p_finding uuid, p_title_en text, p_title_ar text, p_scope_en text, p_priority text,
   p_assignee uuid, p_reviewer uuid, p_due_date date
-) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare f hse.findings%rowtype; v_id uuid; v_code text; v_seq int; a_name text; r_name text;
         v_assignee_membership uuid;
 begin
@@ -174,7 +174,7 @@ create or replace function api.hse_action_transition(
   p_reason text,
   p_attach_evidence boolean,
   p_revision integer
-) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   a hse.corrective_actions%rowtype;
   v_actor uuid := auth.uid();
@@ -271,6 +271,8 @@ grant execute on function api.hse_action_create(uuid, text, text, text, text, uu
 alter function api.hse_action_create(uuid, text, text, text, text, uuid, uuid, date) set search_path = '';
 
 revoke all on function api.hse_action_transition(uuid, text, text, text, boolean, integer) from public;
+revoke all on function api.hse_action_transition(uuid, text, text, text, boolean, integer) from anon;
 grant execute on function api.hse_action_transition(uuid, text, text, text, boolean, integer) to authenticated;
+alter function api.hse_action_transition(uuid, text, text, text, boolean, integer) set search_path = '';
 
 commit;
