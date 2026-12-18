@@ -132,7 +132,7 @@ begin
   end if;
 
   return query
-  select e.id, e.tenant_id, e.module_key, m.label, m.label,
+  select e.id, e.tenant_id, e.module_key, m.label, coalesce(m.label_ar, m.label),
          e.state, e.duration_days, e.granted_date, e.expires_date
     from core.tenant_entitlements e
     left join core.modules m on m.module_key = e.module_key
