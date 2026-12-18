@@ -98,6 +98,13 @@ alter table hse.corrective_actions
   add constraint corrective_actions_reviewer_person_fk
   foreign key (tenant_id, reviewer_id) references hse.people (tenant_id, id) on delete restrict;
 
+-- Every foreign key carries a supporting index (fk_index_and_constraint_contract), and the older index on
+-- (assignee_id, status) does not lead with the tenant, so it cannot serve the lookup.
+create index if not exists corrective_actions_assignee_person_idx
+  on hse.corrective_actions (tenant_id, assignee_id);
+create index if not exists corrective_actions_reviewer_person_idx
+  on hse.corrective_actions (tenant_id, reviewer_id);
+
 -- 4. The candidate list is the directory itself: every active membership now has a directory row, so
 --    the account holder the action is assigned to is one of the people the dialog offers.
 
