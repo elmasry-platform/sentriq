@@ -88,6 +88,8 @@ declare
     'api.platform_exception_create(uuid, uuid, text, text, date, text)',
     'api.platform_invitation_issue(text, text, uuid, text, uuid)',
     'api.platform_invitation_set_status(uuid, text, text, uuid)',
+    'api.platform_enter_company(uuid)',
+    'api.platform_list_company_entitlements(uuid)',
     'api.platform_list_invitations(integer, integer)',
     'api.platform_list_companies(integer, integer)',
     'api.platform_operator_add(text, text)',
