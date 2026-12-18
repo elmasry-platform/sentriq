@@ -5,7 +5,7 @@
 -- its own clock, and is scoped to the company it was made for. Without them the branch could widen again and every
 -- other test would still pass.
 begin;
-select extensions.plan(4);
+select extensions.plan(5);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -33,6 +33,13 @@ values ('e0000000-0000-0000-0000-000000000001','e1000000-0000-0000-0000-00000000
 select extensions.is(api.authorize('e1000000-0000-0000-0000-00000000000a','hse.dashboard.read','read'), true, 'T2 an entered company answers the owner read');
 select extensions.is(api.authorize('e1000000-0000-0000-0000-00000000000a','hse.dashboard.read','write'), false, 'T3 the entry never answers a write');
 select extensions.is(api.authorize('e1000000-0000-0000-0000-00000000000b','hse.dashboard.read','read'), false, 'T4 a session for one company answers nothing for another');
+
+-- An entry closes on its own clock. The row below was made nine hours ago and expired an hour ago: entered_at is
+-- moved back with it so the table's own window check still holds, and the gate must read the expiry, not the row.
+insert into iam.platform_owner_sessions(operator_user_id,tenant_id,entered_at,expires_at)
+values ('e0000000-0000-0000-0000-000000000001','e1000000-0000-0000-0000-00000000000b',
+        now()-interval '9 hours',now()-interval '1 hour');
+select extensions.is(api.authorize('e1000000-0000-0000-0000-00000000000b','hse.dashboard.read','read'), false, 'T5 an expired entry is refused again');
 
 select * from extensions.finish();
 rollback;
