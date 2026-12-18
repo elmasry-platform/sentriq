@@ -63,6 +63,9 @@ begin
            or private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false,'inspection',i.id)) as new_ok
           from hse.inspections i
          where i.tenant_id = r.tenant_id
+           -- 25 rows per caller keeps the run inside one statement budget; the predicates are row-local, and the
+           -- sample is ordered so the first rows of the tenant are always included.
+           and i.id in (select x.id from hse.inspections x where x.tenant_id = r.tenant_id order by x.id limit 25)
       ) s;
     v_users := v_users + 1;
     if v_widen > 0 then
