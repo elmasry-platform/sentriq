@@ -87,6 +87,7 @@ declare
     'api.platform_entitlement_patch(uuid, uuid, text, integer, date, text)',
     'api.platform_exception_create(uuid, uuid, text, text, date, text)',
     'api.platform_invitation_issue(text, text, uuid, text, uuid)',
+    'api.platform_invitation_link(uuid)',
     'api.platform_invitation_set_status(uuid, text, text, uuid)',
     'api.platform_enter_company(uuid)',
     'api.platform_list_company_entitlements(uuid)',
