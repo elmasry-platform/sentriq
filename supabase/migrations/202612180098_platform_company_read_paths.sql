@@ -26,7 +26,7 @@ create or replace function api.platform_company_provision(
   p_superadmin_name text,
   p_superadmin_email text,
   p_client_request_id uuid
-) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_prior jsonb;
   v_tenant uuid;
