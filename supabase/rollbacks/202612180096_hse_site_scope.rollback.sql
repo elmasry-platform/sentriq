@@ -11,6 +11,6 @@ create policy inspections_read on hse.inspections for select to authenticated us
     and private.can_access_hse(tenant_id,'hse.inspections.create',site_id,false))
   or private.can_access_hse(tenant_id,'hse.inspections.create',site_id,false,'inspection',id));
 
-drop function if exists private.hse_site_scope(text);
+drop function if exists private.hse_scope_map(text);
 
 commit;

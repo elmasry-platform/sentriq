@@ -8,23 +8,7 @@
 -- rows being compared: the two predicates are compared over the whole table.
 begin;
 
-create or replace function private.hse_site_scope(p_permission text)
-returns table (tenant_id uuid, all_sites boolean, site_ids uuid[])
-language sql stable security definer set search_path = '' as $f$
-  select t.id,
-         private.can_access_hse(t.id, p_permission, null::uuid, false, null::text, null::uuid) as all_sites,
-         coalesce((
-           select array_agg(s.id order by s.id)
-             from core.sites s
-            where s.tenant_id = t.id
-              and private.can_access_hse(t.id, p_permission, s.id, false, null::text, null::uuid)
-         ), '{}'::uuid[]) as site_ids
-    from core.tenants t
-   where exists (
-     select 1 from iam.memberships m
-      where m.tenant_id = t.id and m.user_id = auth.uid() and m.status = 'active'
-   )
-$f$;
+\i supabase/migrations/202612180096_hse_site_scope.sql
 
 do $verify$
 declare
@@ -53,13 +37,13 @@ begin
            or (i.inspector_membership_id=private.current_membership_id(i.tenant_id)
                and private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false))
            or private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false,'inspection',i.id)) as old_ok,
-          (exists (select 1 from private.hse_site_scope('hse.inspections.read') sc
-                    where sc.tenant_id = i.tenant_id and (sc.all_sites or i.site_id = any (sc.site_ids)))
+          (coalesce(((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text ->> 'all')::boolean, false)
+           or i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text -> 'sites', '[]'::jsonb))))
            or private.can_access_hse(i.tenant_id,'hse.inspections.review',i.site_id,false,'review',i.id)
            or private.can_access_hse(i.tenant_id,'hse.inspections.review.'||coalesce(i.current_stage,'reviewer_1'),i.site_id,false,'review',i.id)
            or (i.inspector_membership_id=private.current_membership_id(i.tenant_id)
-               and exists (select 1 from private.hse_site_scope('hse.inspections.create') sc
-                            where sc.tenant_id = i.tenant_id and (sc.all_sites or i.site_id = any (sc.site_ids))))
+               and (coalesce(((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text ->> 'all')::boolean, false)
+                    or i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text -> 'sites', '[]'::jsonb)))))
            or private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false,'inspection',i.id)) as new_ok
           from hse.inspections i
          where i.tenant_id = r.tenant_id
