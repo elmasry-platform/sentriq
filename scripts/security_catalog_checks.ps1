@@ -27,6 +27,7 @@ declare
     'api.assign_membership_role(uuid, uuid, uuid, uuid, uuid[], uuid[], timestamp with time zone, timestamp with time zone, text)',
     'api.assigned_engagement(uuid, uuid)',
     'api.authorize(uuid, text, text, uuid, uuid, text, uuid)',
+    'api.route_authorize(uuid, uuid, text, text)',
     'api.can_list_inspections(uuid, uuid)',
     'api.can_use_feature(uuid, text, text, uuid)',
     'api.catalog_snapshot()',
