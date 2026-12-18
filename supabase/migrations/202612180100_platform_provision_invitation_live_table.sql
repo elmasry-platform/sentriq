@@ -12,6 +12,11 @@
 -- It also copies forward the invitations that are stranded in the dead table, conservatively: only for a company that
 -- holds no platform invitation in the live table at all, only where the old row carries a real address, and each one
 -- recorded with a reason that says where it came from. A company that already has one is never given a second.
+--
+-- The expiry is the old row's own, never a fresh window. Each carried invitation keeps the moment it was already due
+-- to expire: the time-to-live handed over is that row's expires_at minus now, floored at zero. So an invitation that
+-- had already expired arrives expired - it shows in the register as expired and cannot be accepted - and one that was
+-- still open keeps only the days it had left. A migration must never hand anybody extra time to accept an invitation.
 begin;
 
 create or replace function api.platform_company_provision(
@@ -106,7 +111,7 @@ declare
   v_skipped integer := 0;
 begin
   for r in
-    select distinct on (p.tenant_id) p.tenant_id, p.email, p.recipient_name, p.role_scope, t.created_by
+    select distinct on (p.tenant_id) p.tenant_id, p.email, p.recipient_name, p.role_scope, p.expires_at, t.created_by
       from iam.platform_invitations p
       join core.tenants t on t.id = p.tenant_id
      where nullif(btrim(p.email), '') is not null
@@ -117,7 +122,8 @@ begin
     begin
       perform private.insert_invitation(
         r.tenant_id, lower(btrim(r.email)), coalesce(nullif(btrim(r.recipient_name), ''), r.email),
-        coalesce(r.role_scope, 'company_superadmin'), interval '14 days', '[]'::jsonb,
+        coalesce(r.role_scope, 'company_superadmin'),
+        greatest(r.expires_at::timestamptz - now(), interval '0'), '[]'::jsonb,
         'Carried forward from the retired platform invitation table', 'platform', coalesce(auth.uid(), r.created_by));
       v_created := v_created + 1;
     exception when others then
