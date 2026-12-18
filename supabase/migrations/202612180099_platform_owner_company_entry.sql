@@ -8,12 +8,14 @@
 -- This is the smallest thing that gives the owner the company he asked to see, without inventing an impersonation
 -- system and without a membership row:
 --
---   * api.platform_enter_company(p_tenant) - owner only, an active company only, writes one audit event
---     (action_key platform.company.enter, actor_user_id the operator, tenant_id the company, scope_kind tenant)
---     and returns the company it entered. This is the only write in the whole path.
---   * api.authorize - a caller with no membership who is the platform owner answers READ on a company key when
---     the company is active and holds that key's module. Nothing else: no write action, no other operator, no
---     company that does not hold the module.
+--   * api.platform_enter_company(p_tenant) - owner only, an active company only. It records the entry: one row in
+--     iam.platform_owner_sessions for this operator and this company with a short expiry, and one audit event
+--     (action_key platform.company.enter, actor_user_id the operator, tenant_id the company, scope_kind tenant).
+--     The session is what grants; the audit event is the record of it. This is the only write in the whole path.
+--   * api.authorize - a caller with no membership who is the platform owner answers READ on a company key only
+--     while an unexpired session for that operator and that company exists, the company is active and it holds
+--     that key's module. Nothing else: no write action, no other operator, no other company, and nothing at all
+--     before an entry or after the session expires.
 --   * api.my_capabilities - the same rule, as an envelope, so the screens and the guarded routes agree. Every
 --     key carries can_write = false and the reason platform_owner_read.
 --
@@ -21,6 +23,43 @@
 -- anything, it does not let a subowner or an operator use it, and it does not answer any write. Acting inside a
 -- company stays the company's own Superadmin invitation.
 begin;
+
+-- The record of an entry, and the thing the read is gated by. One row per entry; the newest unexpired row for an
+-- operator and a company is the session. Eight hours is a working day: long enough to read a company through, short
+-- enough that an entry made this morning is not still open tomorrow. Expiry is read from the clock on every check,
+-- so nothing has to run to close it, and re-entering writes a new row rather than extending an old one.
+create table if not exists iam.platform_owner_sessions (
+  id uuid primary key default extensions.gen_random_uuid(),
+  operator_user_id uuid not null,
+  tenant_id uuid not null references core.tenants(id),
+  entered_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  constraint platform_owner_session_window check (expires_at > entered_at)
+);
+
+create index if not exists platform_owner_sessions_live_idx
+  on iam.platform_owner_sessions (operator_user_id, tenant_id, expires_at desc);
+
+alter table iam.platform_owner_sessions enable row level security;
+revoke all on iam.platform_owner_sessions from public;
+revoke all on iam.platform_owner_sessions from anon, authenticated;
+
+-- The one question the gate asks. Security definer so the session is readable from inside api.authorize and
+-- api.my_capabilities, which run as their own owner; it answers only about the caller it is given.
+create or replace function private.platform_owner_session_active(p_operator uuid, p_tenant uuid)
+returns boolean
+language sql
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from iam.platform_owner_sessions s
+     where s.operator_user_id = p_operator
+       and s.tenant_id = p_tenant
+       and s.expires_at > now()
+  );
+$$;
+revoke all on function private.platform_owner_session_active(uuid, uuid) from public;
 
 CREATE OR REPLACE FUNCTION api.authorize(p_tenant_id uuid, p_permission_key text, p_action text, p_site_id uuid DEFAULT NULL::uuid, p_org_unit_id uuid DEFAULT NULL::uuid, p_task_kind text DEFAULT NULL::text, p_task_id uuid DEFAULT NULL::uuid)
  RETURNS boolean
@@ -51,13 +90,15 @@ begin
  select * into m from iam.memberships where tenant_id=p_tenant_id and user_id=private.request_actor_id() and status='active';
 
  -- A platform owner entering a company it does not belong to reads that company, and only reads it. The entry is
- -- an explicit context transition recorded by api.platform_enter_company; it is scoped to the company and to the
- -- modules the company actually holds (private.has_module_entitlement, the tenant-level grant), and it never
- -- answers a write action. Anything that is not a read falls through to the membership path below and is refused
+ -- the grant: api.platform_enter_company records a session, and without an unexpired session for this operator and
+ -- this company the answer stays false, so an owner who has not entered reaches nothing. It is scoped to the
+ -- company and to the modules the company actually holds (private.has_module_entitlement, the tenant-level grant),
+ -- and it never answers a write action. Anything that is not a read falls through to the membership path below and is refused
  -- there, because a platform operator holds no membership by design.
  if m.id is null then
   if p_action = 'read'
      and private.is_platform_owner()
+     and private.platform_owner_session_active(private.request_actor_id(), p_tenant_id)
      and exists (select 1 from core.tenants t where t.id = p_tenant_id and t.status = 'active')
      and exists (select 1 from iam.permission_catalog pc
                   where pc.permission_key = p_permission_key and pc.enabled
@@ -149,11 +190,13 @@ begin
    limit 1;
 
   if v_membership is null then
-    -- A platform owner entering a company it does not belong to. The envelope is the catalogue filtered by the
-    -- modules the company actually holds, read-only throughout: can_write is false for every key, and the reason
-    -- says whose access this is. api.authorize answers the same caller with the same rule, so a screen cannot
-    -- say allowed while the guarded route answers 403.
+    -- A platform owner who has entered this company. The envelope is the catalogue filtered by the modules the
+    -- company actually holds, read-only throughout: can_write is false for every key, and the reason says whose
+    -- access this is. api.authorize answers the same caller with the same rule, so a screen cannot say allowed
+    -- while the guarded route answers 403. Without a live session this branch is not taken and the caller is
+    -- refused below - which is the difference between "not entered" and "entered" that the UI needs.
     if private.is_platform_owner()
+       and private.platform_owner_session_active(auth.uid(), p_tenant)
        and exists (select 1 from core.tenants t where t.id = p_tenant and t.status = 'active') then
       return query
       select k.permission_key,
@@ -258,6 +301,7 @@ as $fn$
 declare
   v_actor uuid := auth.uid();
   v_tenant core.tenants%rowtype;
+  v_expires_at timestamptz;
 begin
   if not private.is_platform_owner() then
     raise exception 'capability_denied' using errcode = '42501';
@@ -274,12 +318,21 @@ begin
     raise exception 'company_not_active' using errcode = '22023', detail = 'only an active company can be entered';
   end if;
 
+  -- The grant, then the record of it. The session is what api.authorize and api.my_capabilities read; the audit
+  -- event is what says it was him. Both in the same transaction, so an entry cannot be recorded without granting
+  -- and cannot grant without being recorded.
+  insert into iam.platform_owner_sessions (operator_user_id, tenant_id, entered_at, expires_at)
+  values (v_actor, p_tenant, now(), now() + interval '8 hours')
+  returning expires_at into v_expires_at;
+
   insert into audit.events (tenant_id, actor_user_id, action_key, record_type, record_id, summary, scope_kind)
   values (p_tenant, v_actor, 'platform.company.enter', 'tenant', p_tenant,
-          jsonb_build_object('access', 'platform_owner_read_only', 'code', v_tenant.code), 'tenant');
+          jsonb_build_object('access', 'platform_owner_read_only', 'code', v_tenant.code,
+                             'session_expires_at', v_expires_at), 'tenant');
 
   return jsonb_build_object('tenantId', v_tenant.id, 'name', v_tenant.name, 'code', v_tenant.code,
-                            'access', 'platform_owner_read_only', 'enteredAt', now());
+                            'access', 'platform_owner_read_only', 'enteredAt', now(),
+                            'expiresAt', v_expires_at);
 end
 $fn$;
 
