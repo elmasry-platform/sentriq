@@ -13,7 +13,7 @@ begin;
 
 update hse.people p
    set membership_role = (
-     select m.member_role
+select case m.member_role when 'employee' then 'worker' else m.member_role end
        from iam.memberships m
       where m.tenant_id = p.tenant_id
         and ((p.membership_id is not null and m.id = p.membership_id)
