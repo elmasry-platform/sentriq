@@ -15,7 +15,7 @@
 begin;
 
 create or replace function api.person_set_status(p_tenant_id uuid, p_person_id uuid, p_status text)
-returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v hse.people%rowtype;
 begin
   if not private.journey_can(p_tenant_id, 'iam.members.lifecycle') then
