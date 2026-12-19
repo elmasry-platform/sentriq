@@ -1,4 +1,8 @@
--- 109: the workforce directory stops showing real people as role-less.
+-- 111: the workforce directory stops showing real people as role-less.
+-- 111 rather than 109: this file is 109 with one correction (an employee membership copies as the worker role,
+-- because hse.people.membership_role has no "employee" value) and a new version, since 109 never applied to staging -
+-- the deploy refused it on the check constraint - and the pipeline derives what to apply from the files a push adds,
+-- so a corrected 109 would never be picked up.
 --
 -- hse.people.membership_role is a denormalised copy of the person's company role. api.person_create has written it
 -- since the column was added, and a person created through the product today carries it - but rows created before
@@ -13,7 +17,7 @@ begin;
 
 update hse.people p
    set membership_role = (
-     select m.member_role
+select case m.member_role when 'employee' then 'worker' else m.member_role end
        from iam.memberships m
       where m.tenant_id = p.tenant_id
         and ((p.membership_id is not null and m.id = p.membership_id)
