@@ -143,6 +143,7 @@ declare
     'private.can_access_core(uuid, text, uuid, boolean)',
     'private.can_access_hse(uuid, text, uuid, boolean, text, uuid)',
     'private.can_access_tenant(uuid)',
+    'private.can_manage_structure(uuid)',
     'private.can_manage_tenant(uuid)',
     'private.can_review_hse(uuid, uuid, uuid, boolean)',
     'private.current_membership_id(uuid)',
