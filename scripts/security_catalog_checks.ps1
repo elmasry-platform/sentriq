@@ -121,7 +121,9 @@ declare
     'api.schedule_create(uuid, uuid, uuid, text, text, integer, date, date, text, integer, uuid, uuid)',
     'api.schedule_reassign(uuid, integer, uuid)',
     'api.schedule_upgrade(uuid, integer)',
+    'api.company_access_rule_set(uuid, uuid, text, text, uuid, text, text, date)',
     'api.set_company_access_rule(uuid, text, text)',
+
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text)',
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text, uuid)',
     'api.set_entitlement_grant_status(uuid, text, text)',
