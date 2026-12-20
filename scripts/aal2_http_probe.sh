@@ -85,7 +85,10 @@ FACTOR=$(curl -s -X POST "$API_URL/auth/v1/factors" -H "apikey: $ANON_KEY" \
   -d '{"factor_type":"totp","friendly_name":"aal2 probe"}')
 FACTOR_ID=$(printf '%s' "$FACTOR" | jqv id)
 SECRET=$(printf '%s' "$FACTOR" | jqv totp.secret)
-[ -n "$FACTOR_ID" ] && [ -n "$SECRET" ] || fail "TOTP enrolment did not return a factor id and secret"
+if [ -z "$FACTOR_ID" ] || [ -z "$SECRET" ]; then
+  # Redacted: drop the shared secret before printing anything about the response.
+  fail "TOTP enrolment did not return a factor id and secret: $(printf '%s' "$FACTOR" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.totp)delete j.totp.secret;console.log(JSON.stringify(j))}catch{console.log(s.slice(0,300))}})')"
+fi
 CHALLENGE_ID=$(curl -s -X POST "$API_URL/auth/v1/factors/$FACTOR_ID/challenge" -H "apikey: $ANON_KEY" \
   -H "Authorization: Bearer $TOKEN_AAL1" -H 'Content-Type: application/json' -d '{}' | jqv id)
 [ -n "$CHALLENGE_ID" ] || fail "the factor challenge was not created"
