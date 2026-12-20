@@ -20,6 +20,9 @@ insert into iam.memberships(id,tenant_id,user_id,member_role,status,email) value
  ('5a200000-0000-0000-0000-000000000003','5a100000-0000-0000-0000-000000000001','5a000000-0000-0000-0000-000000000003','company_superadmin','active','ai-sa2@example.test'),
  ('5a200000-0000-0000-0000-000000000004','5a100000-0000-0000-0000-000000000002','5a000000-0000-0000-0000-000000000004','company_superadmin','active','ai-bsa@example.test');
 
+insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment) values
+ ('5a100000-0000-0000-0000-000000000001','hse',now()-interval '1 day',now()+interval '1 day','5a000000-0000-0000-0000-000000000001','actor identity fixture','complimentary');
+
 -- the reserved system identities
 select extensions.is((select count(*)::int from iam.system_actors), 2, 'two reserved system identities exist');
 select extensions.is(private.system_actor_id(), '5e57e000-0000-4000-8000-000000000001'::uuid, 'the automation identity has a fixed uuid');
@@ -36,7 +39,7 @@ select extensions.is((select invited_by from iam.invitations where tenant_id='5a
 -- a frontend session cannot supply an actor id, and cannot reach the machine paths at all
 select set_config('request.jwt.claim.sub','5a000000-0000-0000-0000-000000000002',true);
 set local role authenticated;
-select extensions.throws_ok($$select * from api.create_invitation('5a100000-0000-0000-0000-000000000001','forged@example.test','employee','5a000000-0000-0000-0000-000000000001')$$,'42501',null,'a frontend session cannot pass another user as the actor');
+select extensions.throws_ok($$select * from api.create_invitation_for_actor('5a100000-0000-0000-0000-000000000001','forged@example.test','employee','5a000000-0000-0000-0000-000000000001')$$,'42501',null,'a frontend session cannot pass another user as the actor');
 select extensions.throws_ok($$select api.accept_invitation(repeat('a',64),'5a000000-0000-0000-0000-000000000001')$$,'42501',null,'a frontend session cannot reach the machine accept path');
 reset role;
 

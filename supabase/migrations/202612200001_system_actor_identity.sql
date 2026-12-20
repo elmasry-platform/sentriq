@@ -49,6 +49,7 @@ insert into iam.system_actors(actor_key,user_id,label) values
 on conflict (actor_key) do nothing;
 
 alter table iam.system_actors enable row level security;
+alter table iam.system_actors force row level security;
 revoke all on iam.system_actors from public, anon, authenticated, service_role;
 
 create or replace function private.system_actor_id(p_default text default 'automation')
