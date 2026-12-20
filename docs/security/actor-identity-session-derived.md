@@ -24,14 +24,15 @@ Owner mandate, Telegram 196733880/196733891, 20 Dec 2026 18:44. Three clauses, i
 - `private.system_actor_id()`: the reserved id, overridable per transaction with `set_config('sentriq.system_actor','evidence_worker',true)` so a worker stamps its own identity instead of the generic one.
 - A BEFORE INSERT trigger on `audit.events`: an insert with no actor is attributed to the system identity, marked `actor_role='system'` and `summary.actor_source='system'`. Anonymous audit rows can no longer be created by any path, and the attribution stays queryable rather than silent.
 - A NOT NULL constraint was deliberately not added. It would turn any insert path I have not audited into a runtime failure; the trigger closes the hole without that risk. It can be added once every writer is known.
-- Backfill of the 315 rows, marked `actor_source='system_backfill'`. `audit.events` is append-only (`private.guard_audit_immutable`), so the migration disables that trigger and re-enables it inside its own transaction. To ship the fallback without touching history, delete that block.
+- **No backfill.** The 315 rows stay exactly as they are. They are the historical record, and an audit trail that carries its own gaps and explains them is stronger evidence than one rewritten to look complete. The optional backfill is kept on the branch `security/audit-actor-backfill-optional` so the owner can choose it later; it is not part of this change and is not applied by default.
 
 ## Verify after applying
 
 ```sql
-select count(*) from audit.events where actor_user_id is null;                        -- expect 0
+select count(*) from audit.events where actor_user_id is null;                        -- 315 before, still 315: history is untouched
+select count(*) from audit.events where actor_user_id is null and created_at > now()-interval '1 hour'; -- 0: nothing anonymous since the change
 select actor_key, user_id from iam.system_actors order by 1;                          -- expect 2 fixed uuids
-select count(*) from audit.events where summary->>'actor_source' = 'system_backfill'; -- the corrected rows
+select count(*) from audit.events where summary->>'actor_source' = 'system';         -- automated operations since the change
 select count(*) from audit.events where actor_role = 'system';                        -- automated operations, attributed
 ```
 

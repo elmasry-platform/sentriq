@@ -5,6 +5,9 @@ begin;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 select extensions.plan(17);
+-- Anonymity is measured from this point: the rows that were already anonymous before this change are history and are
+-- deliberately left alone, so the assertion is about rows created from here on.
+create temporary table ai_audit_mark as select coalesce(max(id),0) as id from audit.events;
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values
  ('5a000000-0000-0000-0000-000000000001','authenticated','authenticated','ai-sa@example.test',now(),now(),now()),
@@ -26,7 +29,7 @@ insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,gr
 -- the reserved system identities
 select extensions.is((select count(*)::int from iam.system_actors), 2, 'two reserved system identities exist');
 select extensions.is(private.system_actor_id(), '5e57e000-0000-4000-8000-000000000001'::uuid, 'the automation identity has a fixed uuid');
-select extensions.is((select count(*)::int from audit.events where actor_user_id is null), 0, 'no audit row is anonymous');
+select extensions.is((select count(*)::int from audit.events where actor_user_id is null and id > (select id from ai_audit_mark)), 0, 'no anonymous audit row is created');
 
 -- the human invitation path: the session is the actor, and there is no actor parameter to forge
 select set_config('request.jwt.claim.sub','5a000000-0000-0000-0000-000000000001',true);
@@ -76,7 +79,7 @@ select set_config('request.jwt.claim.role','',true);
 insert into core.sites(id,tenant_id,name,code) values ('5a300000-0000-0000-0000-000000000001','5a100000-0000-0000-0000-000000000001','AI site','AI-S1');
 select extensions.is((select actor_user_id from audit.events where action_key='core.sites.insert' order by created_at desc, id desc limit 1), '5e57e000-0000-4000-8000-000000000001'::uuid, 'an automated write is attributed to the system identity');
 select extensions.is((select actor_role from audit.events where action_key='core.sites.insert' order by created_at desc, id desc limit 1), 'system', 'the automated row is marked actor_role=system');
-select extensions.is((select count(*)::int from audit.events where actor_user_id is null), 0, 'no anonymous audit row can be created');
+select extensions.is((select count(*)::int from audit.events where actor_user_id is null and id > (select id from ai_audit_mark)), 0, 'still no anonymous audit row was created');
 
 select * from extensions.finish();
 rollback;

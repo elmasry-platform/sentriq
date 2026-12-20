@@ -17,7 +17,9 @@
 --      attribution stays queryable rather than silent.
 --      A NOT NULL constraint was deliberately not added: it would turn any insert path I have not audited into a
 --      runtime failure. The trigger closes the hole without that risk.
---   4. Backfill of the 315 anonymous rows to the system identity, marked actor_source='system_backfill'.
+--   4. Nothing else. The 315 rows that are already anonymous are left exactly as they are: they are the historical
+--      record, and an audit trail that carries its own gaps and explains them is stronger evidence than one rewritten
+--      to look complete. The optional backfill lives on the branch security/audit-actor-backfill-optional.
 -- Rollback: supabase/rollbacks/202612200001_system_actor_identity.rollback.sql
 
 create table iam.system_actors(
@@ -89,17 +91,3 @@ create trigger audit_actor_default
 
 revoke all on function private.system_actor_id(text) from public, anon, authenticated, service_role;
 revoke all on function private.audit_actor_default() from public, anon, authenticated, service_role;
-
--- The 315 anonymous rows measured before this migration become attributed, and stay distinguishable.
--- audit.events is append-only (private.guard_audit_immutable raises on any UPDATE). This is a deliberate, one-time
--- exception: the rows exist, they have no actor, and leaving them anonymous defeats the requirement. The trigger is
--- disabled and re-enabled inside this migration's own transaction, so the table is never writable between statements
--- and the exception cannot leak. The rows are marked actor_source='system_backfill' so the correction stays visible.
--- To ship the fallback without touching history, delete this block; nothing else depends on it.
-alter table audit.events disable trigger audit_events_immutable;
-update audit.events
-   set actor_user_id = private.system_actor_id(),
-       actor_role = coalesce(actor_role, 'system'),
-       summary = summary || jsonb_build_object('actor_source', 'system_backfill')
- where actor_user_id is null;
-alter table audit.events enable trigger audit_events_immutable;
