@@ -174,7 +174,7 @@ begin
  values(p_tenant_id,v_email,extensions.digest(v_token,'sha256'),p_level,p_actor_user_id,now()+p_ttl)
  returning id into v_id;
  return query select v_id,v_token;
-end $function$
+end $function$;
 
 revoke all on function api.create_invitation_for_actor(uuid,text,text,uuid,interval) from public, anon, authenticated;
 grant execute on function api.create_invitation_for_actor(uuid,text,text,uuid,interval) to service_role;
@@ -253,7 +253,7 @@ begin
     'iam.memberships',p_membership_id,
     jsonb_build_object('before_status',v_old_status,'after_status',p_status,'reason',btrim(p_reason))
   );
-end $function$
+end $function$;
 
 revoke all on function api.set_membership_status_for_actor(uuid,uuid,text,uuid,text) from public, anon, authenticated;
 grant execute on function api.set_membership_status_for_actor(uuid,uuid,text,uuid,text) to service_role;
