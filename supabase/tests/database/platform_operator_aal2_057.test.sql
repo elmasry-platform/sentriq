@@ -102,7 +102,7 @@ reset role;
 -- private.operator_decision_actor() and api.my_platform_permissions()
 -- need the JWT claim aal = 'aal2'. An aal1 operator session is refused as if it were not an operator
 -- (api.my_platform_permissions answers platform_mfa_required so the UI can ask for the second factor).
--- api.set_membership_status_for_actor() is service_role only and takes the actor as a parameter; the DB cannot see the user's aal there, so the backend must check aal2 first.
+-- api.set_membership_status() is service_role only and takes the actor as a parameter; the DB cannot see the user's aal there, so the backend must check aal2 first.
 -- Not changed: iam.roles, role_permissions, public signup, table grants. Target lookups of another operator are not gated.
 -- Turning the switch on or off is a DB-admin action only (no API, no authenticated grant); every change is audited.
 
