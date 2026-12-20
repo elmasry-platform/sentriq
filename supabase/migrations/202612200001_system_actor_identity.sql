@@ -75,11 +75,19 @@ language plpgsql
 security definer
 set search_path to ''
 as $function$
+-- Deliberately shape-tolerant: the row is handled as jsonb, so this trigger never names a column. A rollback that drops
+-- or re-adds a column on audit.events (the populated-upgrade check rolls 20261215* back and forward with this trigger
+-- still attached) cannot turn it into an error. It only fills a null actor; it never invents, moves or removes a row.
+declare v jsonb := to_jsonb(new);
 begin
-  if new.actor_user_id is null then
-    new.actor_user_id := private.system_actor_id();
-    new.actor_role := coalesce(new.actor_role, 'system');
-    new.summary := coalesce(new.summary, '{}'::jsonb) || jsonb_build_object('actor_source', 'system');
+  if (v->>'actor_user_id') is null then
+    v := v || jsonb_build_object(
+      'actor_user_id', private.system_actor_id(),
+      'summary', coalesce(v->'summary', '{}'::jsonb) || jsonb_build_object('actor_source', 'system'));
+    if v ? 'actor_role' and (v->>'actor_role') is null then
+      v := v || jsonb_build_object('actor_role', 'system');
+    end if;
+    new := jsonb_populate_record(new, v);
   end if;
   return new;
 end $function$;
