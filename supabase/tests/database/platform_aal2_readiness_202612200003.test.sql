@@ -1,4 +1,4 @@
--- 202612060002: AAL2 readiness. CI applies every migration first. Rolled back at the end.
+-- 202612200003: AAL2 readiness. CI applies every migration first. Rolled back at the end.
 -- Not executed by the author (no local Supabase stack was available); the same migration file is executed
 -- by scripts/standalone-checks/run_aal2_readiness.mjs against a stub schema.
 begin;

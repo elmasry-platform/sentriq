@@ -1,4 +1,4 @@
-// Standalone execution of the REAL migrations 057 + 202612060002 (+ rollback) against a stub schema (PGlite).
+// Standalone execution of the REAL migrations 057 + 202612200003 (+ rollback) against a stub schema (PGlite).
 // Not a substitute for pgTAP on the real schema (supabase test db).
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
@@ -28,7 +28,7 @@ await claims('{"aal":"aal1"}');
 t('BEFORE (057): missing settings row => aal check passes with aal1 (fail-open, the finding)', (await aalOk()) === true);
 await addRow();
 
-await db.exec(fs.readFileSync(dir + '202612060002_platform_aal2_readiness.sql', 'utf8'));
+await db.exec(fs.readFileSync(dir + '202612200003_platform_aal2_readiness.sql', 'utf8'));
 
 // ---- row present, switch OFF: behaviour unchanged (no activation)
 await claims('{"aal":"aal1"}');
@@ -110,7 +110,7 @@ await sub(U(4)); await claims('{"aal":"aal1"}');
 t('NOTE (unchanged by design): permission_allowed with explicit other p_actor does not read the session aal',
   (await q1(`select private.platform_permission_allowed('company.lifecycle','${U(2)}') a`)) === true);
 // ---- rollback
-await db.exec(fs.readFileSync(rb + '202612060002_platform_aal2_readiness.rollback.sql', 'utf8'));
+await db.exec(fs.readFileSync(rb + '202612200003_platform_aal2_readiness.rollback.sql', 'utf8'));
 await db.exec(`set session_replication_role = replica; delete from iam.platform_security_settings; set session_replication_role = origin;`);
 await claims('{"aal":"aal1"}');
 t('ROLLBACK: missing row fails open again (057)', (await aalOk()) === true);
