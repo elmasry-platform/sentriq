@@ -24,6 +24,16 @@ enable_signup = true
 [auth.email]
 enable_confirmations = false
 
+# TOTP enrolment is on in the hosted project (mfa_totp_enroll_enabled = true), so the local stack has to
+# match it or the AAL2 probe cannot obtain a real aal2 session. This enables the factor, not the policy:
+# require_aal2 stays false until the Owner turns it on.
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
 [auth.hook.before_user_created]
 enabled = true
 uri = "pg-functions://postgres/private/before_user_created_hook"
