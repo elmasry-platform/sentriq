@@ -1,4 +1,4 @@
-# AAL2 (MFA) readiness and rollout plan (migration 202612060002)
+# AAL2 (MFA) readiness and rollout plan (migration 202612200003)
 
 Status: PREPARATION ONLY. This change does not turn AAL2 on. Not applied to any hosted database.
 
@@ -28,7 +28,7 @@ Only one `service_role`-executable function in `api`/`private`/`public` referenc
 3. While AAL2 is required, `api.set_membership_status` refuses owner/sub-owner actors with `platform_mfa_required_use_operator_rpc`. Operators use `api.platform_set_membership_status` with their own session. Company Superadmin actors are unchanged.
 4. `private.platform_aal2_required()`, `private.platform_owners_mfa_enrolled()`, `private.platform_aal2_rollout_status()` (not executable by API roles).
 
-Rollback file: `supabase/rollbacks/202612060002_platform_aal2_readiness.rollback.sql`.
+Rollback file: `supabase/rollbacks/202612200003_platform_aal2_readiness.rollback.sql`.
 
 ## Rollout sequence (for Owner approval; nothing below has been done)
 1. Review and merge this PR. Apply the migration to TEST (switch stays OFF; behaviour unchanged except the missing-row case and the service-role guard, which only bites once ON).
