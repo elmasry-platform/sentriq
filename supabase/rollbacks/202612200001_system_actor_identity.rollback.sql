@@ -10,3 +10,5 @@ update audit.events
 drop function if exists private.audit_actor_default();
 drop function if exists private.system_actor_id(text);
 drop table if exists iam.system_actors;
+-- The reserved auth.users rows go last: audit.events references them.
+delete from auth.users where id in ('5e57e000-0000-4000-8000-000000000001','5e57e000-0000-4000-8000-000000000002');

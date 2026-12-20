@@ -29,6 +29,20 @@ create table iam.system_actors(
 );
 comment on table iam.system_actors is 'Reserved identities for automated operations. Never a human. The uuid is fixed so audit rows are comparable across environments.';
 
+-- audit.events.actor_user_id carries a foreign key to auth.users(id), so a reserved identity has to exist there too.
+-- These rows can never sign in: no password, no confirmed email, banned indefinitely, and the app metadata marks them
+-- as system actors. session_replication_role=replica is used for the two inserts only, because the auth signup hook is
+-- built for real signups; it is restored immediately and the whole file runs in one transaction.
+set local session_replication_role = replica;
+insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,banned_until)
+values
+ ('5e57e000-0000-4000-8000-000000000001','authenticated','authenticated','system+automation@sentriq.invalid',null,null,
+  '{"provider":"system","system_actor":true,"actor_key":"automation"}'::jsonb,'{}'::jsonb,now(),now(),'infinity'),
+ ('5e57e000-0000-4000-8000-000000000002','authenticated','authenticated','system+evidence-worker@sentriq.invalid',null,null,
+  '{"provider":"system","system_actor":true,"actor_key":"evidence_worker"}'::jsonb,'{}'::jsonb,now(),now(),'infinity')
+on conflict (id) do nothing;
+set local session_replication_role = origin;
+
 insert into iam.system_actors(actor_key,user_id,label) values
  ('automation','5e57e000-0000-4000-8000-000000000001','Automated operation: migration, backfill, script or scheduled job'),
  ('evidence_worker','5e57e000-0000-4000-8000-000000000002','Evidence worker: malware scan and cleanup')
