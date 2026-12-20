@@ -42,7 +42,7 @@ jobs:
         run: |
           eval "$(supabase status -o env)"
           API_URL="$API_URL" ANON_KEY="$ANON_KEY" DB_CONTAINER=supabase_db_sentriq ./scripts/signup_gate_canary.sh
-      - name: AAL2 step-up probe: an aal1 privileged call is refused by the API, the same call at aal2 succeeds
+      - name: "AAL2 step-up probe - an aal1 privileged call is refused by the API, the same call at aal2 succeeds"
         run: |
           eval "$(supabase status -o env)"
           API_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
