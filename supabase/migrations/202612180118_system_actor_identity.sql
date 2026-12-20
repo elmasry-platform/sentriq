@@ -1,4 +1,4 @@
--- 202612200001: an explicit identity for automated operations.
+-- 202612180118: an explicit identity for automated operations.
 -- Owner mandate, Telegram 196733880/196733891, 20 Dec 2026 18:44:
 --   "Automated operations must use an explicit system-worker identity; they must not impersonate a human user and must
 --    not produce anonymous audit events."
@@ -20,7 +20,7 @@
 --   4. Nothing else. The 315 rows that are already anonymous are left exactly as they are: they are the historical
 --      record, and an audit trail that carries its own gaps and explains them is stronger evidence than one rewritten
 --      to look complete. The optional backfill lives on the branch security/audit-actor-backfill-optional.
--- Rollback: supabase/rollbacks/202612200001_system_actor_identity.rollback.sql
+-- Rollback: supabase/rollbacks/202612180118_system_actor_identity.rollback.sql
 
 create table iam.system_actors(
   actor_key text primary key,

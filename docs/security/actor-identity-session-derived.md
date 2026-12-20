@@ -11,14 +11,14 @@ Owner mandate, Telegram 196733880/196733891, 20 Dec 2026 18:44. Three clauses, i
 
 ## What the branch changes
 
-`202612200002_session_derived_actor.sql`
+`202612180119_session_derived_actor.sql`
 
 - New `api.create_invitation(p_tenant_id, p_email, p_level, p_ttl)`: the actor is `auth.uid()`. There is no actor parameter to forge. Same rule as before (active company superadmin of an active company; level company_admin/employee; TTL <= 30 days). EXECUTE to `authenticated`.
 - New `api.set_membership_status(p_tenant_id, p_membership_id, p_status, p_reason)`: the actor is `auth.uid()`, with the same authority branches as the machine form (platform owner; sub-owner holding `membership.lifecycle`; or an active company superadmin of that company who is neither the target nor another superadmin). EXECUTE to `authenticated`.
 - The parameterised forms stay for machine callers only, with EXECUTE to `service_role` alone and the `service_role` claim required inside. A human session carries `role=authenticated` and has no grant, so it cannot reach them.
 - `api.route_authorize(p_tenant, p_membership, ...)`: a caller may ask about its own membership, or about another membership only if it can manage the tenant or is a platform operator. Before, any member of a tenant could ask about any membership in it.
 
-`202612200001_system_actor_identity.sql`
+`202612180118_system_actor_identity.sql`
 
 - `iam.system_actors`: reserved identities with fixed uuids (`automation` = `5e57e000-0000-4000-8000-000000000001`, `evidence_worker` = `...0002`). RLS on, no policies, no grants to any API role.
 - `private.system_actor_id()`: the reserved id, overridable per transaction with `set_config('sentriq.system_actor','evidence_worker',true)` so a worker stamps its own identity instead of the generic one.
