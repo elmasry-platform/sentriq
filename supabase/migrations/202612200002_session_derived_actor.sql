@@ -54,8 +54,7 @@ begin
  values(p_tenant_id,v_email,extensions.digest(v_token,'sha256'),p_level,v_actor,now()+p_ttl)
  returning id into v_id;
  return query select v_id,v_token;
-end $function$
-
+end $function$;
 revoke all on function api.create_invitation(uuid,text,text,interval) from public, anon, service_role;
 grant execute on function api.create_invitation(uuid,text,text,interval) to authenticated;
 
@@ -135,8 +134,7 @@ begin
     'iam.memberships',p_membership_id,
     jsonb_build_object('before_status',v_old_status,'after_status',p_status,'reason',btrim(p_reason))
   );
-end $function$
-
+end $function$;
 revoke all on function api.set_membership_status(uuid,uuid,text,text) from public, anon, service_role;
 grant execute on function api.set_membership_status(uuid,uuid,text,text) to authenticated;
 
@@ -193,4 +191,4 @@ begin
   v_role_allowed := api.authorize(p_tenant, p_capability, p_action, null, null, null, null);
   return query select v_role_allowed, case when v_role_allowed then 'allowed' else 'inherited_deny' end;
 end
-$function$
+$function$;
