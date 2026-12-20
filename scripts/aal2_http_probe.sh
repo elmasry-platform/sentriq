@@ -33,6 +33,8 @@ cleanup() {
   psql_ <<SQL >/dev/null 2>&1 || true
 begin;
 update iam.platform_security_settings set enabled=false, reason='aal2 probe cleanup' where setting_key='require_aal2';
+delete from iam.platform_operators where user_id='${USER_ID:-00000000-0000-0000-0000-000000000000}' and operator_role='owner';
+update iam.platform_operators set active=true, deactivated_at=null where operator_role='owner' and not active;
 delete from iam.platform_operators where user_id in ('${USER_ID:-00000000-0000-0000-0000-000000000000}','${T1_ID:-00000000-0000-0000-0000-000000000000}','${T2_ID:-00000000-0000-0000-0000-000000000000}');
 alter table audit.events disable trigger audit_events_immutable;
 delete from audit.events where actor_user_id in ('${USER_ID:-00000000-0000-0000-0000-000000000000}','${T1_ID:-00000000-0000-0000-0000-000000000000}','${T2_ID:-00000000-0000-0000-0000-000000000000}');
@@ -51,8 +53,11 @@ USER_ID=$(admin "$EMAIL" | jqv id)
 T1_ID=$(admin "$TARGET1" | jqv id)
 T2_ID=$(admin "$TARGET2" | jqv id)
 [ -n "$USER_ID" ] && [ -n "$T1_ID" ] && [ -n "$T2_ID" ] || fail "the Auth admin API did not create the probe users"
+# An owner row must carry created_by = NULL and only one active owner may exist, so the fixture owner the
+# migrations seed is parked (and restored in cleanup) while the probe acts as the owner.
 psql_ <<SQL >/dev/null
-insert into iam.platform_operators(user_id, operator_role, active, created_by) values ('$USER_ID','owner',true,'$USER_ID');
+update iam.platform_operators set active=false, deactivated_at=now() where operator_role='owner' and active;
+insert into iam.platform_operators(user_id, operator_role, active, created_by) values ('$USER_ID','owner',true,null);
 SQL
 say "fixtures created"
 
