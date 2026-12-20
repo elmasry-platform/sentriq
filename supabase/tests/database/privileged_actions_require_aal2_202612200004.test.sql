@@ -14,6 +14,8 @@ select set_config('request.jwt.claims','{"aal":"aal2"}',true);
 insert into core.tenants(id,name,created_by) values ('b1000000-0000-0000-0000-00000000000a','AG Co','b0000000-0000-0000-0000-000000000001');
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,email)
  values ('b2000000-0000-0000-0000-000000000003','b1000000-0000-0000-0000-00000000000a','b0000000-0000-0000-0000-000000000003','company_superadmin','active','ag-3@example.test');
+insert into iam.platform_operators(user_id,operator_role,active,created_by)
+ values ('b0000000-0000-0000-0000-000000000002','subowner',true,'b0000000-0000-0000-0000-000000000001');
 insert into iam.platform_permission_catalog(permission_key) values ('ag.test.key') on conflict do nothing;
 insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason)
  values ('b0000000-0000-0000-0000-000000000002','ag.test.key',true,'b0000000-0000-0000-0000-000000000001','ag setup');
