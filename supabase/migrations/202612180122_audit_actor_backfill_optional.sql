@@ -1,10 +1,10 @@
 -- OPTIONAL, NOT APPLIED BY DEFAULT. Do not merge this file as part of the actor-identity change.
 --
--- What it does: attributes the 315 audit rows that were written with no actor before 202612200001 to the reserved
+-- What it does: attributes the 315 audit rows that were written with no actor before 202612180118 to the reserved
 -- system identity, marking each one summary.actor_source='system_backfill' so the correction stays visible.
 --
 -- Why it is separate: those rows are the historical record. The owner's requirement is that automated operations must
--- not produce anonymous events going forward, and 202612200001 achieves that with a trigger. Rewriting the past is a
+-- not produce anonymous events going forward, and 202612180118 achieves that with a trigger. Rewriting the past is a
 -- different decision, and an audit trail that carries its own gaps and explains them is stronger evidence than one
 -- rewritten to look complete. This file exists so the option is available if he ever wants it.
 --
@@ -12,13 +12,13 @@
 -- both null). By day: 139 on 16 Dec, 63 on 18 Dec, 18 on 19 Dec, 0 on 20 Dec. Newest: hse.people.update at
 -- 19 Dec 07:40:25, the membership-role backfill.
 --
--- Requires 202612200001_system_actor_identity (the reserved identity must exist). Apply only by explicit decision.
--- Rollback: supabase/rollbacks/202612200003_audit_actor_backfill_optional.rollback.sql
+-- Requires 202612180118_system_actor_identity (the reserved identity must exist). Apply only by explicit decision.
+-- Rollback: supabase/rollbacks/202612180122_audit_actor_backfill_optional.rollback.sql
 
 do $$
 begin
   if not exists (select 1 from iam.system_actors where actor_key = 'automation') then
-    raise exception 'apply 202612200001_system_actor_identity first: the automation identity is missing';
+    raise exception 'apply 202612180118_system_actor_identity first: the automation identity is missing';
   end if;
 end $$;
 
