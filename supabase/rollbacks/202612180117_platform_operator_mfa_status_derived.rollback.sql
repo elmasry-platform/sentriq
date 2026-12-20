@@ -1,4 +1,4 @@
--- Rollback of 202612200001: restore the asserted default and the three surfaces that echoed the column.
+-- Rollback of 202612180117: restore the asserted default and the three surfaces that echoed the column.
 -- WARNING: this restores the false "verified_aal2" display for operators with no factor.
 alter table iam.platform_operators alter column mfa_status set default 'verified_aal2';
 comment on column iam.platform_operators.mfa_status is null;
