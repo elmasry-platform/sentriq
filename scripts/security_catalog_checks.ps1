@@ -37,6 +37,7 @@ declare
     'api.company_member_permission_decisions(uuid)',
     'api.confirm_evidence(uuid, uuid)',
     'api.create_company_invitation(uuid, text, text, interval, text, jsonb, text)',
+    'api.create_invitation(uuid, text, text, interval)',
     'api.create_company_superadmin_invitation(uuid, text, interval, jsonb, text)',
     'api.create_delegation(uuid, uuid, text, uuid, uuid, text[], timestamp with time zone, timestamp with time zone, text)',
     'api.create_subscription(uuid, uuid, timestamp with time zone, timestamp with time zone, character, jsonb)',
@@ -123,6 +124,7 @@ declare
     'api.schedule_upgrade(uuid, integer)',
     'api.company_access_rule_set(uuid, uuid, text, text, uuid, text, text, date)',
     'api.set_company_access_rule(uuid, text, text)',
+    'api.set_membership_status(uuid, uuid, text, text)',
 
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text)',
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text, uuid)',
