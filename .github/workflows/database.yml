@@ -46,7 +46,7 @@ jobs:
         run: |
           eval "$(supabase status -o env)"
           API_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
-            DB_CONTAINER=supabase_db_sentriq ./scripts/aal2_http_probe.sh
+            DB_CONTAINER=supabase_db_sentriq bash ./scripts/aal2_http_probe.sh
       - name: Run F-03 concurrency tests and verify exact cleanup
         shell: pwsh
         run: ./scripts/test_database_concurrency.ps1
