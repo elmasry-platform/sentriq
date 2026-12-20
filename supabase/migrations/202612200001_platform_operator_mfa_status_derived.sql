@@ -65,7 +65,7 @@ begin
 end $function$;
 
 create or replace function api.platform_operator_add(p_name text, p_email text)
-returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v iam.platform_operators%rowtype; v_user uuid;
 begin
   if not private.is_platform_owner() then raise exception 'owner_only' using errcode='42501'; end if;
