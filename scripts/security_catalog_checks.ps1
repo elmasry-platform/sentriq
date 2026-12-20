@@ -13,6 +13,7 @@ language sql security definer set search_path='' as 'select 1';
 do $$
 declare
   v_expected_authenticated text[] := array[
+    'api.aal2_required()',
     'api.accept_my_invitation(text)',
     'api.my_capabilities(uuid, uuid, uuid, text, uuid)',
     'api.my_platform_capabilities()',
