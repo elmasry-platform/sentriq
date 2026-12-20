@@ -13,7 +13,7 @@
 -- 19 Dec 07:40:25, the membership-role backfill.
 --
 -- Requires 202612180118_system_actor_identity (the reserved identity must exist). Apply only by explicit decision.
--- Rollback: supabase/rollbacks/202612180122_audit_actor_backfill_optional.rollback.sql
+-- Rollback: supabase/rollbacks/202612180123_audit_actor_backfill_optional.rollback.sql
 
 do $$
 begin
