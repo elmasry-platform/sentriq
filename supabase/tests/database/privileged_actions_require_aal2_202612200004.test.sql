@@ -1,4 +1,4 @@
--- 202612200002: privileged writes require an aal2 session when the requirement is on, for operators AND
+-- 202612200004: privileged writes require an aal2 session when the requirement is on, for operators AND
 -- company superadmins, and stay inert while it is off. CI applies every migration first.
 begin;
 select extensions.plan(12);

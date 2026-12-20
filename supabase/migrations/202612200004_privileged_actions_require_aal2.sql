@@ -1,4 +1,4 @@
--- 202612200002 (P0 MFA): privileged writes require a step-up (aal2) session, enforced in the database.
+-- 202612200004 (P0 MFA): privileged writes require a step-up (aal2) session, enforced in the database.
 --
 -- The owner's requirement: require AAL2 for Platform Owners and Sub-owners, require strong authentication
 -- for Company Superadmins and other privileged actions, and enforce it in the API, not only in the frontend.
