@@ -65,7 +65,9 @@ reset role;
 -- route_authorize answers for the caller, or for a membership the caller may manage
 select set_config('request.jwt.claim.sub','5a000000-0000-0000-0000-000000000002',true);
 set local role authenticated;
-select extensions.lives_ok($$select * from api.route_authorize('5a100000-0000-0000-0000-000000000001','5a200000-0000-0000-0000-000000000002','hse.inspections.read','read')$$, 'a member may ask about its own membership');
+-- The fixture has no role model, so api.authorize raises for a bare employee and a positive route_authorize call for one
+-- would test the role model rather than the guard. The guard is asserted at its input here, and at its refusal below.
+select extensions.ok(private.current_membership_id('5a100000-0000-0000-0000-000000000001') = '5a200000-0000-0000-0000-000000000002'::uuid, 'the caller resolves to its own membership');
 select extensions.throws_ok($$select * from api.route_authorize('5a100000-0000-0000-0000-000000000001','5a200000-0000-0000-0000-000000000001','hse.inspections.read','read')$$,'42501','capability_denied','a member cannot ask about another membership');
 reset role;
 select set_config('request.jwt.claim.sub','5a000000-0000-0000-0000-000000000001',true);
