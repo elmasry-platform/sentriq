@@ -141,7 +141,7 @@ grant execute on function api.set_membership_status(uuid,uuid,text,text) to auth
 -- 3. The machine forms keep their behaviour but get names that cannot be confused with the human ones.
 --    Overloading api.create_invitation with an extra uuid argument made a plain-literal call ambiguous between the
 --    interval and the uuid parameter, which broke existing callers. A distinct name removes the ambiguity.
-CREATE OR REPLACE FUNCTION api.create_invitation(p_tenant_id uuid, p_email text, p_level text, p_actor_user_id uuid, p_ttl interval DEFAULT '7 days'::interval)
+CREATE OR REPLACE FUNCTION api.create_invitation_for_actor(p_tenant_id uuid, p_email text, p_level text, p_actor_user_id uuid, p_ttl interval DEFAULT '7 days'::interval)
  RETURNS TABLE(invitation_id uuid, token text)
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -180,7 +180,7 @@ revoke all on function api.create_invitation_for_actor(uuid,text,text,uuid,inter
 grant execute on function api.create_invitation_for_actor(uuid,text,text,uuid,interval) to service_role;
 comment on function api.create_invitation_for_actor(uuid,text,text,uuid,interval) is 'Machine caller only: the actor is a parameter and must come from the trusted caller, never from a browser. Human callers use api.create_invitation(uuid,text,text,interval), which takes the actor from auth.uid().';
 
-CREATE OR REPLACE FUNCTION api.set_membership_status(p_tenant_id uuid, p_membership_id uuid, p_status text, p_actor_user_id uuid, p_reason text)
+CREATE OR REPLACE FUNCTION api.set_membership_status_for_actor(p_tenant_id uuid, p_membership_id uuid, p_status text, p_actor_user_id uuid, p_reason text)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -259,8 +259,8 @@ revoke all on function api.set_membership_status_for_actor(uuid,uuid,text,uuid,t
 grant execute on function api.set_membership_status_for_actor(uuid,uuid,text,uuid,text) to service_role;
 comment on function api.set_membership_status_for_actor(uuid,uuid,text,uuid,text) is 'Machine caller only: the actor is a parameter and must come from the trusted caller, never from a browser. Human callers use api.set_membership_status(uuid,uuid,text,text), which takes the actor from auth.uid().';
 
-drop function api.create_invitation(uuid,text,text,uuid,interval);
-drop function api.set_membership_status(uuid,uuid,text,uuid,text);
+drop function if exists api.create_invitation(uuid,text,text,uuid,interval);
+drop function if exists api.set_membership_status(uuid,uuid,text,uuid,text);
 revoke all on function api.accept_invitation(text,uuid) from public, anon, authenticated;
 grant execute on function api.accept_invitation(text,uuid) to service_role;
 comment on function api.accept_invitation(text,uuid) is 'Machine caller only: the accepted auth user is a parameter. Human callers use api.accept_my_invitation(text), which takes the actor from auth.uid().';
