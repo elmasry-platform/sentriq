@@ -71,6 +71,7 @@ say "signed in at aal1"
 call() { # token, email -> prints "<http_code> <body-file>"
   curl -s -o "$2" -w '%{http_code}' -X POST "$API_URL/rest/v1/rpc/platform_operator_add" \
     -H "apikey: $ANON_KEY" -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
+    -H 'Accept-Profile: api' -H 'Content-Profile: api' \
     -d "{\"p_name\":\"probe target\",\"p_email\":\"$3\"}"
 }
 psql_ -c "update iam.platform_security_settings set enabled=false, reason='aal2 probe: off' where setting_key='require_aal2';" >/dev/null
