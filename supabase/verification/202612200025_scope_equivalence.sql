@@ -37,13 +37,17 @@ begin
            or (i.inspector_membership_id=private.current_membership_id(i.tenant_id)
                and private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false))
            or private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false,'inspection',i.id)) as old_ok,
-          (coalesce(((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text ->> 'all')::boolean, false)
-           or i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text -> 'sites', '[]'::jsonb))))
+          (((i.site_id is null
+             and coalesce(((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text ->> 'null_site')::boolean, false))
+            or (i.site_id is not null
+                and i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.read')) -> i.tenant_id::text -> 'sites', '[]'::jsonb))))))
            or private.can_access_hse(i.tenant_id,'hse.inspections.review',i.site_id,false,'review',i.id)
            or private.can_access_hse(i.tenant_id,'hse.inspections.review.'||coalesce(i.current_stage,'reviewer_1'),i.site_id,false,'review',i.id)
            or (i.inspector_membership_id=private.current_membership_id(i.tenant_id)
-               and (coalesce(((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text ->> 'all')::boolean, false)
-                    or i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text -> 'sites', '[]'::jsonb)))))
+               and ((i.site_id is null
+                     and coalesce(((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text ->> 'null_site')::boolean, false))
+                    or (i.site_id is not null
+                        and i.site_id::text = any (array(select jsonb_array_elements_text(coalesce((select private.hse_scope_map('hse.inspections.create')) -> i.tenant_id::text -> 'sites', '[]'::jsonb)))))))
            or private.can_access_hse(i.tenant_id,'hse.inspections.create',i.site_id,false,'inspection',i.id)) as new_ok
           from hse.inspections i
          where i.tenant_id = r.tenant_id
