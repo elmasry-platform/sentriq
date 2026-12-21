@@ -15,10 +15,10 @@
 -- per row. Only the two site-scoped branches of the policy move; the task-scoped branches (review, review stage,
 -- inspection task) keep calling can_access_hse per row, because their answer depends on the row's own id.
 --
--- Equivalence: supabase/verification/202612180096_scope_equivalence.sql compares the old and the new predicate over the
+-- Equivalence: supabase/verification/202612200025_scope_equivalence.sql compares the old and the new predicate over the
 -- same rows for every caller and raises on any widened or narrowed row.
 --
--- Role: the migration runner. Rollback: supabase/rollbacks/202612180096_hse_site_scope.rollback.sql.
+-- Role: the migration runner. Rollback: supabase/rollbacks/202612200025_hse_site_scope.rollback.sql.
 begin;
 
 create or replace function private.hse_scope_map(p_permission text)

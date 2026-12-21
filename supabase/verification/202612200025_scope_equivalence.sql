@@ -1,14 +1,14 @@
--- Equivalence proof for 202612180096: for every active membership in the database, the policy's old predicate and its
+-- Equivalence proof for 202612200025: for every active membership in the database, the policy's old predicate and its
 -- new predicate return the same answer for every inspection row of that tenant. Any mismatch raises, so the migration
 -- stops rather than shipping a policy that lets one more (or one fewer) row through.
 --
 -- Run inside a transaction that is rolled back (the function is created here only to be dropped by the rollback):
---   psql -f supabase/verification/202612180096_scope_equivalence.sql
+--   psql -f supabase/verification/202612200025_scope_equivalence.sql
 -- It runs as the database owner with the caller's claims set per iteration, so row-level security does not pre-filter the
 -- rows being compared: the two predicates are compared over the whole table.
 begin;
 
-\i supabase/migrations/202612180096_hse_site_scope.sql
+\i supabase/migrations/202612200025_hse_site_scope.sql
 
 do $verify$
 declare

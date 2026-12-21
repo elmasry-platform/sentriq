@@ -1,4 +1,4 @@
--- Rollback for 202612180096: put back the exact predicate the policy had before it (240001, as applied), then drop the
+-- Rollback for 202612200025: put back the exact predicate the policy had before it (240001, as applied), then drop the
 -- scope function. No data is touched: a policy is a rule, not a row.
 begin;
 
