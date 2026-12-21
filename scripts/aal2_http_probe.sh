@@ -27,17 +27,31 @@ EMAIL="aal2-probe-$(rnd)@example.invalid"
 TARGET1="aal2-target1-$(rnd)@example.invalid"
 TARGET2="aal2-target2-$(rnd)@example.invalid"
 PASSWORD="Probe-pass-12345"
-USER_ID=""; T1_ID=""; T2_ID=""; TOKEN_AAL1=""; TOKEN_AAL2=""
+USER_ID=""; T1_ID=""; T2_ID=""; PREV_OWNER_ID=""; TOKEN_AAL1=""; TOKEN_AAL2=""
 
 cleanup() {
-  psql_ <<SQL >/dev/null 2>&1 || true
+  local u0="00000000-0000-0000-0000-000000000000"
+  local uid="${USER_ID:-$u0}" t1="${T1_ID:-$u0}" t2="${T2_ID:-$u0}" prev="${PREV_OWNER_ID:-}"
+  psql_ <<SQL >/dev/null || echo "WARN: aal2_http_probe cleanup SQL failed" >&2
 begin;
-update iam.platform_security_settings set enabled=false, reason='aal2 probe cleanup' where setting_key='require_aal2';
-delete from iam.platform_operators where user_id='${USER_ID:-00000000-0000-0000-0000-000000000000}' and operator_role='owner';
-update iam.platform_operators set active=true, deactivated_at=null where operator_role='owner' and not active;
-delete from iam.platform_operators where user_id in ('${USER_ID:-00000000-0000-0000-0000-000000000000}','${T1_ID:-00000000-0000-0000-0000-000000000000}','${T2_ID:-00000000-0000-0000-0000-000000000000}');
+update iam.platform_security_settings
+   set enabled=false, reason='aal2 probe cleanup ' || clock_timestamp()::text
+ where setting_key='require_aal2';
+delete from iam.platform_permission_grants
+ where user_id in ('$uid','$t1','$t2') or updated_by in ('$uid','$t1','$t2');
+delete from iam.platform_owner_sessions
+ where operator_user_id in ('$uid','$t1','$t2');
+delete from iam.platform_operators
+ where user_id in ('$t1','$t2','$uid');
+update iam.platform_operators
+   set active=true, deactivated_at=null
+ where operator_role='owner' and '${prev}' <> '' and user_id = nullif('${prev}','')::uuid;
 alter table audit.events disable trigger audit_events_immutable;
-delete from audit.events where actor_user_id in ('${USER_ID:-00000000-0000-0000-0000-000000000000}','${T1_ID:-00000000-0000-0000-0000-000000000000}','${T2_ID:-00000000-0000-0000-0000-000000000000}');
+delete from audit.events
+ where actor_user_id in ('$uid','$t1','$t2')
+    or record_id in ('$uid','$t1','$t2')
+    or (record_type = 'iam.platform_security_settings' and coalesce(summary ->> 'reason', '') like 'aal2 probe%');
+alter table audit.events enable trigger audit_events_immutable;
 commit;
 SQL
   for u in "$USER_ID" "$T1_ID" "$T2_ID"; do
@@ -53,8 +67,9 @@ USER_ID=$(admin "$EMAIL" | jqv id)
 T1_ID=$(admin "$TARGET1" | jqv id)
 T2_ID=$(admin "$TARGET2" | jqv id)
 [ -n "$USER_ID" ] && [ -n "$T1_ID" ] && [ -n "$T2_ID" ] || fail "the Auth admin API did not create the probe users"
-# An owner row must carry created_by = NULL and only one active owner may exist, so the fixture owner the
-# migrations seed is parked (and restored in cleanup) while the probe acts as the owner.
+# An owner row must carry created_by = NULL and only one active owner may exist, so any pre-existing active owner
+# is parked (and restored in cleanup) while the probe acts as the owner.
+PREV_OWNER_ID=$(psql_ -c "select user_id from iam.platform_operators where operator_role='owner' and active limit 1;")
 psql_ <<SQL >/dev/null
 update iam.platform_operators set active=false, deactivated_at=now() where operator_role='owner' and active;
 insert into iam.platform_operators(user_id, operator_role, active, created_by) values ('$USER_ID','owner',true,null);
