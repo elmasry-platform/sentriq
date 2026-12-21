@@ -34,6 +34,7 @@ alter table audit.events drop constraint if exists audit_events_system_worker_ha
 alter table audit.events add constraint audit_events_system_worker_has_no_actor check (actor_kind <> 'system_worker' or actor_user_id is null);
 
 create index if not exists audit_events_initiator_idx on audit.events (tenant_id, initiator_user_id) where initiator_user_id is not null;
+create index if not exists idx_audit_events_initiator_user_id on audit.events (initiator_user_id) where initiator_user_id is not null;
 
 -- Backfill: the worker rows written before this migration. The immutability trigger is disabled only for this statement.
 do $b$ begin
@@ -127,7 +128,7 @@ create or replace function api.evidence_worker_cleanup(p_dry_run boolean default
 language plpgsql security definer set search_path = '' as $f$
 declare r hse.evidence_files; v_lim int := least(greatest(coalesce(p_limit, 200), 1), 1000); v_exp int := 0; v_keys text[] := '{}'; v_ids uuid[] := '{}'; v_qkeys text[] := '{}'; v_qids uuid[] := '{}';
 begin
-  for r in select * from hse.evidence_files e where e.status = 'pending' and e.created_at <= now() - private.evidence_pending_ttl() order by e.created_at limit v_lim for update loop
+  for r in select * from hse.evidence_files e where e.status = 'pending' and e.last_upload_activity_at <= now() - private.evidence_pending_ttl() order by e.created_at limit v_lim for update loop
     v_exp := v_exp + 1;
     if not coalesce(p_dry_run, true) then
       update hse.evidence_files set status = 'rejected' where id = r.id and status = 'pending';
