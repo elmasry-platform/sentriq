@@ -19,7 +19,9 @@ insert into core.sites(id,tenant_id,name,code)
 -- The subowner, before entering anything: rank alone reaches nothing.
 reset role; select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*) from core.sites where tenant_id='c1000000-0000-0000-0000-00000000000a'), 0::bigint, 'a subowner with no entry session reads no site of a company');
-select extensions.is((with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u), 0::bigint, 'and cannot update one');
+-- A data-modifying CTE must be at the top level of the statement, so the update is the statement and the
+-- assertion reads its row count; wrapped inside extensions.is() PostgreSQL rejects it outright.
+with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select extensions.is((select count(*)::int from u),0,'and cannot update one');
 
 -- The same operator, with a live entry session for that company.
 reset role;
@@ -27,7 +29,9 @@ insert into iam.platform_owner_sessions(operator_user_id,tenant_id,entered_at,ex
   values ('c0000000-0000-0000-0000-000000000002','c1000000-0000-0000-0000-00000000000a',now(),now()+interval '1 hour');
 select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*) from core.sites where tenant_id='c1000000-0000-0000-0000-00000000000a'), 1::bigint, 'the same subowner reads the site while the entry session is live');
-select extensions.is((with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select count(*) from u), 0::bigint, 'and still cannot update it: an entry is a read');
+-- A data-modifying CTE must be at the top level of the statement, so the update is the statement and the
+-- assertion reads its row count; wrapped inside extensions.is() PostgreSQL rejects it outright.
+with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select extensions.is((select count(*)::int from u),0,'and still cannot update it: an entry is a read');
 
 -- The session runs out.
 reset role; update iam.platform_owner_sessions set expires_at = now() - interval '1 minute'
