@@ -38,6 +38,7 @@ comment on function api.member_display_names(uuid, uuid[]) is
 
 revoke all on function api.member_display_names(uuid, uuid[]) from public;
 revoke all on function api.member_display_names(uuid, uuid[]) from anon;
+revoke all on function api.member_display_names(uuid, uuid[]) from service_role;
 grant execute on function api.member_display_names(uuid, uuid[]) to authenticated;
 
 commit;

@@ -72,6 +72,7 @@ declare
     'api.list_my_entitlements(uuid)',
     'api.list_permission_catalog()',
     'api.manage_subowner(uuid, boolean)',
+    'api.member_display_names(uuid, uuid[])',
     'api.member_effective_access(uuid, uuid)',
     'api.membership_restore_report(uuid, uuid)',
     'api.my_platform_permissions()',
