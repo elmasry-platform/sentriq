@@ -16,7 +16,7 @@ set -euo pipefail
 : "${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY is required}" "${DB_CONTAINER:?DB_CONTAINER is required}"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 say() { echo "  $*"; }
-psql_() { docker exec -i "$DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres; }
+psql_() { docker exec -i "$DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
 jqv() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch{return}const v=process.argv[1].split(".").reduce((a,k)=>a==null?a:a[k],j);process.stdout.write(v==null?"":String(v));})' "$1"; }
 rnd() { head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 admin() { curl -s -X POST "$API_URL/auth/v1/admin/users" -H "apikey: $SERVICE_ROLE_KEY" \
