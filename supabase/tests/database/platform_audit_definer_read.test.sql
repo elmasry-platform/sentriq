@@ -32,6 +32,9 @@ select extensions.is((select count(*) from api.v_audit_events), 0::bigint, 'and 
 
 reset role; select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*) from api.v_platform_audit_events), 0::bigint, 'a tenant admin reads no platform row');
+-- The audit screen has two audiences by design. An operator sees every platform action; a tenant sees the platform
+-- actions that touched them. So the company's own log carries the owner's entry event, and that is deliberate: it
+-- tells the company it was accessed and by which role, and reveals nothing about any other company.
 select extensions.is((select count(*) from api.v_audit_events where action='inspection.created'), 1::bigint, 'and still reads their own tenant audit row');
 select extensions.is((select count(*) from api.v_audit_events), 2::bigint, 'and sees the owner''s entry event in that same log, because it is a tenant-scoped row of their own company - the platform surface is what is narrow, not their tenant one');
 select extensions.is((select count(*) from api.v_platform_audit_events where action = 'platform.company.enter'), 0::bigint, 'not even by naming the action');
