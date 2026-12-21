@@ -20,7 +20,7 @@ insert into core.sites(id,tenant_id,name,code)
 reset role; select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*) from core.sites where tenant_id='c1000000-0000-0000-0000-00000000000a'), 0::bigint, 'a subowner with no entry session reads no site of a company');
 -- A data-modifying CTE must be at the top level of the statement, so the update is the statement and the
--- assertion reads its row count; wrapped inside extensions.is() PostgreSQL rejects it outright.
+-- assertion reads its row count; passed as a subquery argument PostgreSQL rejects it outright.
 with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select extensions.is((select count(*)::int from u),0,'and cannot update one');
 
 -- The same operator, with a live entry session for that company.
@@ -30,7 +30,7 @@ insert into iam.platform_owner_sessions(operator_user_id,tenant_id,entered_at,ex
 select set_config('request.jwt.claim.sub','c0000000-0000-0000-0000-000000000002',true); select set_config('request.jwt.claims','',true); set local role authenticated;
 select extensions.is((select count(*) from core.sites where tenant_id='c1000000-0000-0000-0000-00000000000a'), 1::bigint, 'the same subowner reads the site while the entry session is live');
 -- A data-modifying CTE must be at the top level of the statement, so the update is the statement and the
--- assertion reads its row count; wrapped inside extensions.is() PostgreSQL rejects it outright.
+-- assertion reads its row count; passed as a subquery argument PostgreSQL rejects it outright.
 with u as (update core.sites set name=name where tenant_id='c1000000-0000-0000-0000-00000000000a' returning 1) select extensions.is((select count(*)::int from u),0,'and still cannot update it: an entry is a read');
 
 -- The session runs out.
