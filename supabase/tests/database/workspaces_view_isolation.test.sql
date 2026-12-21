@@ -6,7 +6,7 @@
 begin;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
-select extensions.plan(12);
+select extensions.plan(16);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
  ('00000000-0000-0000-0000-0000000009a1','authenticated','authenticated','iso-owner@example.test','',now(),'{}','{}',now(),now()),
@@ -107,8 +107,21 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009a2'
 select extensions.is((select count(*)::int from api.v_workspaces where id in ('9a000000-0000-0000-0000-00000000000a','9c000000-0000-0000-0000-00000000000c')),2,'V10 positive control: a user with two active memberships in two active companies sees both');
 reset role;
 update core.tenants set status='suspended' where id='9c000000-0000-0000-0000-00000000000c';
+-- V11 changed deliberately by 121. The owner required that a member of a suspended company be told the company is
+-- suspended, not that they are not a member of one. 121 adds core.tenants policy tenant_read_own_company, which lets
+-- an active member read the tenant row they belong to whatever its status - the company's name and status, not its
+-- data - so the shell has something to name. This assertion used to hold the opposite invariant and now fails by
+-- design; the isolation it was protecting is asserted beside it, one case per kind of non-member.
 set local role authenticated;
-select extensions.is((select count(*)::int from api.v_workspaces where id='9c000000-0000-0000-0000-00000000000c'),0,'V11 a suspended company is not visible through the view, even to its active member');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009a2',true);
+select extensions.is((select count(*)::int from api.v_workspaces where id='9c000000-0000-0000-0000-00000000000c'),1,'V11 a member of a suspended company still sees that company row, so the shell can say it is suspended');
+select extensions.is((select string_agg(id::text,',' order by id) from api.v_workspaces),'9a000000-0000-0000-0000-00000000000a,9c000000-0000-0000-0000-00000000000c','V11a and the suspended row is the only extra one: their active company and the suspended one they belong to');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009a3',true);
+select extensions.is((select count(*)::int from api.v_workspaces where id='9c000000-0000-0000-0000-00000000000c'),0,'V11b a suspended company is still invisible to a member of another company');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009ff',true);
+select extensions.is((select count(*)::int from api.v_workspaces where id='9c000000-0000-0000-0000-00000000000c'),0,'V11c and to a signed-in user with no membership at all');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000009a1',true);
+select extensions.is((select count(*)::int from api.v_workspaces where id='9c000000-0000-0000-0000-00000000000c'),0,'V11d and to a platform operator, who is not its member');
 reset role;
 update iam.memberships set status='suspended' where id='92000000-0000-0000-0000-0000000009c1' or (tenant_id='9a000000-0000-0000-0000-00000000000a' and user_id='00000000-0000-0000-0000-0000000009a2');
 set local role authenticated;
