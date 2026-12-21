@@ -29,6 +29,7 @@ declare
     'api.assigned_engagement(uuid, uuid)',
     'api.authorize(uuid, text, text, uuid, uuid, text, uuid)',
     'api.route_authorize(uuid, uuid, text, text)',
+    'private.hse_scope_map(text)',
     'api.can_list_inspections(uuid, uuid)',
     'api.can_use_feature(uuid, text, text, uuid)',
     'api.catalog_snapshot()',
