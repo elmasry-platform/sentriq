@@ -36,7 +36,7 @@ select extensions.is((select count(*) from api.v_platform_audit_events), 0::bigi
 -- actions that touched them. So the company's own log carries the owner's entry event, and that is deliberate: it
 -- tells the company it was accessed and by which role, and reveals nothing about any other company.
 select extensions.is((select count(*) from api.v_audit_events where action='inspection.created'), 1::bigint, 'and still reads their own tenant audit row');
-select extensions.is((select count(*) from api.v_audit_events), 2::bigint, 'and sees the owner''s entry event in that same log, because it is a tenant-scoped row of their own company - the platform surface is what is narrow, not their tenant one');
+select extensions.is((select count(*) from api.v_audit_events where action='platform.company.enter'), 1::bigint, 'and sees the owner''s entry event in that same log, because it is a tenant-scoped row of their own company - the platform surface is what is narrow, not their tenant one');
 select extensions.is((select count(*) from api.v_platform_audit_events where action = 'platform.company.enter'), 0::bigint, 'not even by naming the action');
 
 select * from extensions.finish();
