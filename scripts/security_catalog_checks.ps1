@@ -79,6 +79,7 @@ declare
     'api.org_unit_update(uuid, uuid, text, text, text, text, text, uuid[])',
     'api.person_create(uuid, text, text, text, text, text, text, text, uuid)',
     'api.person_set_status(uuid, uuid, text)',
+    'api.platform_audit_page(text, uuid, integer)',
     'api.platform_company_provision(text, text, text, text, text, text, text, uuid)',
     'api.platform_company_status(uuid, text, text)',
     'api.platform_company_update(uuid, text, text, text, text, boolean)',
