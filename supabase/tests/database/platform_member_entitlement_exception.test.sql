@@ -18,7 +18,6 @@
 -- with the same one-policy fix, asserted rather than assumed.
 begin;
 select extensions.plan(25);
--- select extensions.plan(23);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
