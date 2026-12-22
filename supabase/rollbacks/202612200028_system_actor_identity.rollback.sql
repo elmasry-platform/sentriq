@@ -1,4 +1,4 @@
--- Rollback of 202612180118_system_actor_identity.
+-- Rollback of 202612200028_system_actor_identity.
 -- Drops the reserved identities and the audit fallback. Audit rows written while the trigger existed keep their system
 -- attribution and their actor_source marker: they are history, and this rollback does not rewrite history. The 315 rows
 -- that were anonymous before the migration were never touched.

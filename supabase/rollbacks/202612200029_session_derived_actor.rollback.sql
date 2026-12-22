@@ -1,4 +1,4 @@
--- Rollback of 202612180119_session_derived_actor.
+-- Rollback of 202612200029_session_derived_actor.
 -- Drops the two session-derived functions and restores api.route_authorize as it was. The machine forms keep their
 -- service_role grant; the revokes this migration added only removed grants they never had (public, anon, authenticated).
 drop function if exists api.create_invitation(uuid,text,text,interval);

@@ -1,4 +1,4 @@
--- 202612180119: derive the human actor from the verified session.
+-- 202612200029: derive the human actor from the verified session.
 -- Owner mandate, Telegram 196733880/196733891, 20 Dec 2026 18:44:
 --   "Derive human actor identity from the verified authenticated session. Never trust an actor ID supplied by the frontend."
 --   "Every sensitive operation must have a reliable actor identity."
@@ -17,7 +17,7 @@
 --
 -- No grant, ACL or authority is widened: the new functions grant EXECUTE to `authenticated` only, and the rules they
 -- enforce are the ones the machine forms already enforced on the actor they were given.
--- Rollback: supabase/rollbacks/202612180119_session_derived_actor.rollback.sql
+-- Rollback: supabase/rollbacks/202612200029_session_derived_actor.rollback.sql
 
 -- 1. The human invitation path.
 CREATE OR REPLACE FUNCTION api.create_invitation(p_tenant_id uuid, p_email text, p_level text, p_ttl interval DEFAULT '7 days'::interval)
