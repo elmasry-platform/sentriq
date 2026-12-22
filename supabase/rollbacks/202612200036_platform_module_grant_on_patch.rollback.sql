@@ -1,12 +1,13 @@
--- Rollback for 202612200036: put back the 202612150028 form of api.platform_entitlement_patch verbatim, so a
--- company with no plan row again answers entitlement_not_found and only an existing row can be switched. No
--- data is touched: this migration replaces a function body and nothing else.
+-- Rollback for 202612200036: put back the 202612150028 body of api.platform_entitlement_patch, so a company
+-- with no plan row again answers entitlement_not_found and only an existing row can be switched. The setting
+-- stays as 202612150043 left it - an empty search_path - because that hardening is not this migration's to
+-- undo. No data is touched: this migration replaces a function body and nothing else.
 begin;
 
 create or replace function api.platform_entitlement_patch(
   p_tenant uuid, p_entitlement uuid, p_state text, p_duration_days integer, p_expires_date date,
   p_module_key text default null
-) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v core.tenant_entitlements%rowtype; v_ent uuid; v_n integer;
 begin
   if not private.is_platform_operator() then raise exception 'capability_denied' using errcode='42501'; end if;
