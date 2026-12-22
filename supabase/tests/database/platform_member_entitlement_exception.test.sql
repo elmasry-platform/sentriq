@@ -17,7 +17,7 @@
 -- T22 and T23 prove the rest of the class: the other two RPCs that resolve a membership the same way come alive
 -- with the same one-policy fix, asserted rather than assumed.
 begin;
-select extensions.plan(25);
+select extensions.plan(28);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -67,22 +67,6 @@ reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
 set local role authenticated;
 
--- PROBE: report the exact SQLSTATE and message the RPC raises, then re-raise so the file stops where it
--- already stops. Remove this block once the cause is known.
-do $probe$
-declare v_id uuid;
-begin
-  begin
-    v_id := api.platform_set_member_entitlement(
-      'f1000000-0000-0000-0000-00000000000a',
-      (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
-      null,'hse.copilot','Scenario 4 probe: Copilot for one member',true,false,now()-interval '1 day',now()+interval '30 days');
-  exception when others then
-    raise notice 'T04 PROBE sqlstate=% message=%', SQLSTATE, SQLERRM;
-    raise;
-  end;
-end $probe$;
-
 -- T04 the operator grants the feature exception to exactly one membership.
 select extensions.ok(
   api.platform_set_member_entitlement(
@@ -99,6 +83,34 @@ select extensions.is(
       and membership_id=(select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002')
       and module_key is null and can_use and not can_delegate and revoked_at is null),
   1::bigint,'T05 the exception is one membership, the feature only, usable and not delegable');
+-- T05b a grant that is not given an end date ends a year out: the RPC resolves the missing expiry itself,
+-- and the NOT NULL column and the starts_at < expires_at check are left exactly as they are.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
+set local role authenticated;
+select extensions.ok(
+  api.platform_set_member_entitlement(
+    'f1000000-0000-0000-0000-00000000000a',
+    (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000003'),
+    null,'hse.copilot','Scenario 4 probe: default expiry',true,false,null,null) is not null,
+  'T05b a grant with no end date is written');
+select extensions.is(
+  (select count(*) from core.entitlement_grants
+    where tenant_id='f1000000-0000-0000-0000-00000000000a' and feature_key='hse.copilot'
+      and membership_id=(select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000003')
+      and revoked_at is null
+      and starts_at < now() and expires_at > now()+interval '11 months' and expires_at < now()+interval '13 months'),
+  1::bigint,'T05b the default end date is about a year out');
+select extensions.is(
+  api.platform_revoke_member_entitlement(
+    (select id from core.entitlement_grants
+      where tenant_id='f1000000-0000-0000-0000-00000000000a' and feature_key='hse.copilot'
+        and membership_id=(select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000003')
+        and revoked_at is null),
+    'Scenario 4 probe: default expiry cleanup'),
+  1,'T05c the default-expiry probe is cleaned up');
+reset role;
+
 -- T06 the member now reads a personal exception rather than company access.
 select extensions.is(
   private.member_feature_state('f1000000-0000-0000-0000-00000000000a',
