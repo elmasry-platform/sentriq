@@ -1,4 +1,4 @@
--- Rollback of 202612060001: restore the 057 body (default-allow for Sub-owners, explicit granted=false withdraws).
+-- Rollback of 202612200035: restore the 057 body (default-allow for Sub-owners, explicit granted=false withdraws).
 -- WARNING: this re-opens the five ungranted keys to every Sub-owner.
 create or replace function private.platform_permission_allowed(p_key text, p_actor uuid default null::uuid)
  returns boolean

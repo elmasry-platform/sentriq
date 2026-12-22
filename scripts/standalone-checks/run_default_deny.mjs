@@ -1,4 +1,4 @@
-// Standalone execution of the REAL migration 057 + 202612060001 against a stub schema (PGlite). Not a substitute for pgTAP on the real schema.
+// Standalone execution of the REAL migration 057 + 202612200035 against a stub schema (PGlite). Not a substitute for pgTAP on the real schema.
 import { PGlite } from '@electric-sql/pglite';
 import fs from 'fs';
 const dir = new URL('../../supabase/migrations/', import.meta.url).pathname;
@@ -22,7 +22,7 @@ const snapshot = async uid => { const o = {}; for (const k of keys) o[k] = await
 // BEFORE (057 behaviour: default-allow)
 const before = await snapshot(U(2));
 t('BEFORE: sub-owner holds all 19 keys (default-allow, matches live finding)', Object.values(before).every(v => v === true));
-await db.exec(fs.readFileSync(dir + '202612060001_platform_permission_default_deny.sql', 'utf8'));
+await db.exec(fs.readFileSync(dir + '202612200035_platform_permission_default_deny.sql', 'utf8'));
 const after = await snapshot(U(2));
 const grantedKeys = keys.filter(k => !five.includes(k));
 t('AFTER: the 14 explicit grants are preserved exactly', grantedKeys.length === 14 && grantedKeys.every(k => after[k] === true));
@@ -61,7 +61,7 @@ await db.exec(`select set_config('request.jwt.claims','{"aal":"aal2"}',false)`);
 t('AFTER: AAL switch ON + aal2 allows a granted key', (await allowed(U(2), 'company.lifecycle')) === true);
 // rollback file restores prior behaviour
 await db.exec(`update iam.platform_security_settings set enabled=false, reason='test off'`);
-await db.exec(fs.readFileSync(new URL('../../supabase/rollbacks/202612060001_platform_permission_default_deny.rollback.sql', import.meta.url), 'utf8'));
+await db.exec(fs.readFileSync(new URL('../../supabase/rollbacks/202612200035_platform_permission_default_deny.rollback.sql', import.meta.url), 'utf8'));
 await db.exec(`delete from iam.platform_permission_grants where user_id='${U(3)}'; insert into iam.platform_permission_grants values ('${U(3)}','company.lifecycle',true,'${U(1)}','seed',now())`);
 t('ROLLBACK: restores default-allow (ungranted key allowed again)', (await allowed(U(3), 'delegation.review')) === true);
 console.log(`\n${pass} passed, ${fail} failed`);

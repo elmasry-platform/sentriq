@@ -1,4 +1,4 @@
-# Platform permissions: default-deny (migration 202612060001)
+# Platform permissions: default-deny (migration 202612200035)
 
 Status: READY FOR REVIEW. Not applied to any hosted database. Needs Owner decisions (below).
 
@@ -22,7 +22,7 @@ So the Sub-owner effectively held five keys it was never granted.
 No data is written. The 14 existing grants keep working. The five are not granted.
 `private.initialize_subowner_permissions()` is unchanged: a NEW Sub-owner is seeded with `company.lifecycle` only.
 
-Rollback: `supabase/rollbacks/202612060001_platform_permission_default_deny.rollback.sql` (restores the 057 body, re-opens the five keys).
+Rollback: `supabase/rollbacks/202612200035_platform_permission_default_deny.rollback.sql` (restores the 057 body, re-opens the five keys).
 
 ## The five ungranted keys: what each one does (from live function bodies)
 Decision for each is the Owner's. Nothing here grants them.
@@ -47,6 +47,6 @@ effective result (the five now report `granted:false`).
 `scripts/check_platform_permission_keys.sql` comment updated (it described the fail-open design).
 
 ## Tests
-- `supabase/tests/database/platform_permission_default_deny_202612060001.test.sql` (22 pgTAP tests): missing row denied, explicit grant allowed, `granted=false` denied, new catalog key denied until granted, NULL/unknown key, inactive operator, non-operator, `api.my_platform_permissions`, `api.platform_subowner_permissions`.
+- `supabase/tests/database/platform_permission_default_deny_202612200035.test.sql` (22 pgTAP tests): missing row denied, explicit grant allowed, `granted=false` denied, new catalog key denied until granted, NULL/unknown key, inactive operator, non-operator, `api.my_platform_permissions`, `api.platform_subowner_permissions`.
 - 13 existing pgTAP files that create a Sub-owner by direct insert and then rely on default-allow now add a one-line full-grant fixture after that insert (they tested powers, not the default).
-- `scripts/standalone-checks/run_default_deny.mjs`: runs the REAL migration files (057, 202612060001 and its rollback) on PGlite with a stub schema. See PR for results.
+- `scripts/standalone-checks/run_default_deny.mjs`: runs the REAL migration files (057, 202612200035 and its rollback) on PGlite with a stub schema. See PR for results.

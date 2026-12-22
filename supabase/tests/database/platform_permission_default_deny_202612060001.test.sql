@@ -1,4 +1,4 @@
--- 202612060001: private.platform_permission_allowed is default-deny for Sub-owners.
+-- 202612200035: private.platform_permission_allowed is default-deny for Sub-owners.
 -- CI applies every migration first, so the new function is already in place. Rolled back at the end.
 begin;
 select extensions.plan(22);

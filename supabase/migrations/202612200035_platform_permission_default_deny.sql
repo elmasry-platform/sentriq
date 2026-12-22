@@ -1,4 +1,4 @@
--- 202612060001 (security P0): platform permission checks become default-deny.
+-- 202612200035 (security P0): platform permission checks become default-deny.
 --
 -- Before: migration 202611250031 made private.platform_permission_allowed default-ALLOW for Sub-owners
 -- (no row = allowed; only an explicit granted=false row withdrew a power). That was the Owner's recorded
