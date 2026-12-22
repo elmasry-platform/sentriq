@@ -1,5 +1,5 @@
--- 202612180121_hse_evidence_scan_state_type_rejected.sql
--- HSE M05: keep 'type_rejected' distinct from 'infected'. Local draft only, NOT applied to any hosted project. Needs 068, 084 and 202612180120.
+-- 202612200032_hse_evidence_scan_state_type_rejected.sql
+-- HSE M05: keep 'type_rejected' distinct from 'infected'. Local draft only, NOT applied to any hosted project. Needs 068, 084 and 202612200031.
 --
 -- The defect: api.evidence_worker_report_scan (084) writes scan_state = case when p_state = 'clean' then 'clean' else 'infected' end,
 -- so a file refused by the Layer 1 header check is displayed as malware. The real reason is still in hse.evidence_scan_results.state
@@ -24,7 +24,7 @@
 --    where e.scan_state = 'infected';
 -- The repair is a hosted data change, so it is left to the owner (a data migration is not written here).
 --
--- Roll back with supabase/rollbacks/202612180121_hse_evidence_scan_state_type_rejected.rollback.sql.
+-- Roll back with supabase/rollbacks/202612200032_hse_evidence_scan_state_type_rejected.rollback.sql.
 
 alter table hse.evidence_files drop constraint if exists evidence_scan_state_check;
 alter table hse.evidence_files add constraint evidence_scan_state_check check (scan_state in ('clean', 'infected', 'not_scanned', 'type_rejected'));
