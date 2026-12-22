@@ -67,6 +67,22 @@ reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
 set local role authenticated;
 
+-- PROBE: report the exact SQLSTATE and message the RPC raises, then re-raise so the file stops where it
+-- already stops. Remove this block once the cause is known.
+do $probe$
+declare v_id uuid;
+begin
+  begin
+    v_id := api.platform_set_member_entitlement(
+      'f1000000-0000-0000-0000-00000000000a',
+      (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
+      null,'hse.copilot','Scenario 4 probe: Copilot for one member',true,false,now()-interval '1 day',now()+interval '30 days');
+  exception when others then
+    raise notice 'T04 PROBE sqlstate=% message=%', SQLSTATE, SQLERRM;
+    raise;
+  end;
+end $probe$;
+
 -- T04 the operator grants the feature exception to exactly one membership.
 select extensions.ok(
   api.platform_set_member_entitlement(
