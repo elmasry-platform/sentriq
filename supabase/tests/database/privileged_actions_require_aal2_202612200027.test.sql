@@ -1,4 +1,4 @@
--- 202612200004: privileged writes require an aal2 session when the requirement is on, and stay inert while it
+-- 202612200027: privileged writes require an aal2 session when the requirement is on, and stay inert while it
 -- is off. CI applies every migration first.
 --
 -- The cases below write iam.platform_permission_grants because it has no domain guard of its own, so the only
