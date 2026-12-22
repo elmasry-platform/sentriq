@@ -1,4 +1,4 @@
--- Rollback of 202612180123_audit_actor_backfill_optional: returns the backfilled rows to NULL.
+-- Rollback of 202612200030_audit_actor_backfill_optional: returns the backfilled rows to NULL.
 alter table audit.events disable trigger audit_events_immutable;
 update audit.events
    set actor_user_id = null,
