@@ -1,5 +1,5 @@
--- 202612180122 test: automated worker actions carry a first-class system-worker actor kind, the initiating user and the
--- request correlation. Needs 084, 085, 202612180121 and 202612180122. Fixtures are synthetic rows in one tenant; the
+-- 202612200033 test: automated worker actions carry a first-class system-worker actor kind, the initiating user and the
+-- request correlation. Needs 084, 085, 202612200032 and 202612200033. Fixtures are synthetic rows in one tenant; the
 -- evidence insert bypasses the workflow triggers.
 begin;
 select extensions.plan(11);
