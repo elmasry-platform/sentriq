@@ -9,4 +9,6 @@ create policy membership_read on iam.memberships for select to authenticated
         or private.can_manage_tenant(tenant_id)
         or (member_role = 'employee' and private.is_active_company_admin(tenant_id)));
 
+drop function if exists private.is_entitlement_operator();
+
 commit;
