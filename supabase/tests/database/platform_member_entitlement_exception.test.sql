@@ -72,7 +72,7 @@ select extensions.ok(
   api.platform_set_member_entitlement(
     'f1000000-0000-0000-0000-00000000000a',
     (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
-    null,'hse.copilot','Scenario 4 probe: Copilot for one member',true,false,null,null) is not null,
+    null,'hse.copilot','Scenario 4 probe: Copilot for one member',true,false,now()-interval '1 day',now()+interval '30 days') is not null,
   'T04 the operator can grant a feature exception to one membership');
 
 reset role;
