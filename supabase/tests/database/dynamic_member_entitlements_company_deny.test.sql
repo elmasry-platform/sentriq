@@ -12,6 +12,7 @@ from generate_series(1,10) i;
 select private.bootstrap_platform_owner('a0000000-0000-0000-0000-000000000001');
 insert into iam.platform_operators(user_id,operator_role,created_by)
 values('a0000000-0000-0000-0000-000000000009','subowner','a0000000-0000-0000-0000-000000000001');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values
  ('a1000000-0000-0000-0000-00000000000a','DME A','a0000000-0000-0000-0000-000000000001'),
  ('a1000000-0000-0000-0000-00000000000b','DME B','a0000000-0000-0000-0000-000000000001');
@@ -93,9 +94,9 @@ reset role;
 -- C8: Subowner (member.permissions) and Owner can remove it
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000009');
 set local role authenticated;
-select extensions.lives_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000005','hse.dashboard.read','default','Subowner clears a company Deny')$$,'C8 a Subowner holding member.permissions can clear it');
+select extensions.throws_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000005','hse.dashboard.read','default','Subowner clears a company Deny')$$,'42501','platform_member_decision_not_authorized','C8 default-deny: a Subowner without an explicit member.permissions grant cannot clear it (was: held it by default-allow)');
 reset role;
-select extensions.ok(not exists(select 1 from iam.member_permission_decisions where membership_id='a2000000-0000-0000-0000-000000000005' and permission_key='hse.dashboard.read' and decision='deny' and status='active'),'C8 the Deny is gone');
+select extensions.ok(exists(select 1 from iam.member_permission_decisions where membership_id='a2000000-0000-0000-0000-000000000005' and permission_key='hse.dashboard.read' and decision='deny' and status='active'),'C8 the Deny is still in place after the refused attempt');
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
 select pg_temp.sa_deny('a0000000-0000-0000-0000-000000000002');
 reset role;

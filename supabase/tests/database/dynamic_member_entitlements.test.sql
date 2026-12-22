@@ -12,6 +12,7 @@ from generate_series(1,10) i;
 select private.bootstrap_platform_owner('a0000000-0000-0000-0000-000000000001');
 insert into iam.platform_operators(user_id,operator_role,created_by)
 values('a0000000-0000-0000-0000-000000000009','subowner','a0000000-0000-0000-0000-000000000001');
+insert into iam.platform_permission_grants(user_id,permission_key,granted,updated_by,reason) select o.user_id,c.permission_key,true,coalesce(o.created_by,o.user_id),'test setup: the 14 live grants (default-deny model, five contested keys NOT granted)' from iam.platform_operators o cross join iam.platform_permission_catalog c where o.operator_role='subowner' and c.permission_key not in ('delegation.review','delegation.revoke','member.entitlements','member.permissions','superadmin.capability') on conflict(user_id,permission_key) do nothing;
 insert into core.tenants(id,name,created_by) values
  ('a1000000-0000-0000-0000-00000000000a','DME A','a0000000-0000-0000-0000-000000000001'),
  ('a1000000-0000-0000-0000-00000000000b','DME B','a0000000-0000-0000-0000-000000000001');
@@ -141,7 +142,7 @@ select extensions.is((select g->>'status' from jsonb_array_elements(api.member_e
 
 -- 8 Subowner capability withdrawal
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000009');
-select extensions.lives_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000007','hse.dashboard.read','deny','Subowner default power')$$,'T8 Subowner holds member.permissions by default');
+select extensions.throws_ok($$select api.platform_set_member_decision('a1000000-0000-0000-0000-00000000000a','a2000000-0000-0000-0000-000000000007','hse.dashboard.read','deny','Subowner default power')$$,'42501','platform_member_decision_not_authorized','T8 default-deny: a Subowner without an explicit member.permissions grant is refused (was: held it by default-allow)');
 select pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
 select extensions.lives_ok($$select api.set_subowner_platform_permission('a0000000-0000-0000-0000-000000000009','member.permissions',false,'Owner withdraws member.permissions')$$,'T8 Owner withdraws member.permissions');
 select extensions.lives_ok($$select api.set_subowner_platform_permission('a0000000-0000-0000-0000-000000000009','member.entitlements',false,'Owner withdraws member.entitlements')$$,'T8 Owner withdraws member.entitlements');

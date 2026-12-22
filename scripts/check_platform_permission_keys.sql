@@ -1,9 +1,9 @@
 -- Guard: every permission key gated through private.platform_permission_allowed(...)
 -- anywhere in the api/private schema must be registered in
--- iam.platform_permission_catalog. platform_permission_allowed is fail-open by
--- design (a sub-owner holds every power by default until the owner withdraws
--- one), so a gate on an unregistered key would silently allow every sub-owner
--- AND be invisible in the owner Operators UI. When you add a platform RPC,
+-- iam.platform_permission_catalog. platform_permission_allowed is default-deny since
+-- 202612200035 (a sub-owner holds a key only with an explicit granted=true row and
+-- the key must be in the catalog), so a gate on an unregistered key would deny
+-- every sub-owner AND the owner, and be invisible in the owner Operators UI. When you add a platform RPC,
 -- register its key in the catalog in the same migration.
 -- Run: psql "$DATABASE_URL" -f scripts/check_platform_permission_keys.sql
 with used_keys as (
