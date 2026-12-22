@@ -10,19 +10,24 @@
 -- entitlement gate require a company subscription for the feature, T07 and T08 fail loudly. It touches no real
 -- company - the tenant, the memberships and the operator are all fixtures inside this transaction.
 --
--- T03, T08 and T16 read the capability envelope, but through a guarded block: a raising envelope is recorded as
--- its SQLSTATE and asserted like any other value, so a failure there says whether the gate refused or the
--- envelope itself broke instead of aborting the whole file.
+-- It also pins the fix from 202612200037: the platform operator who sets the exception is not a member of the
+-- company, so before that migration the RPC could not see its own target and every call raised
+-- platform_member_entitlement_target_invalid. T18-T20 hold the boundary - an operator WITHOUT member.entitlements
+-- and a plain member still get nothing - and T21 pins the member_count the same filtered read was zeroing.
 begin;
-select extensions.plan(17);
+select extensions.plan(21);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at) values
  ('f0000000-0000-0000-0000-000000000001','authenticated','authenticated','me-operator@example.test',now(),now(),now()),
  ('f0000000-0000-0000-0000-000000000002','authenticated','authenticated','me-exception@example.test',now(),now(),now()),
- ('f0000000-0000-0000-0000-000000000003','authenticated','authenticated','me-colleague@example.test',now(),now(),now());
+ ('f0000000-0000-0000-0000-000000000003','authenticated','authenticated','me-colleague@example.test',now(),now(),now()),
+ ('f0000000-0000-0000-0000-000000000004','authenticated','authenticated','me-subowner@example.test',now(),now(),now());
 select private.bootstrap_platform_owner('f0000000-0000-0000-0000-000000000001');
+-- A Subowner the Owner has NOT granted member.entitlements: the other half of the policy arm.
+insert into iam.platform_operators(user_id,operator_role,created_by)
+values ('f0000000-0000-0000-0000-000000000004','subowner','f0000000-0000-0000-0000-000000000001');
 
 insert into core.tenants(id,code,name,created_by,timezone,primary_superadmin_email,profile_complete)
 values ('f1000000-0000-0000-0000-00000000000a','ME-01','Member entitlement probe','f0000000-0000-0000-0000-000000000001','Africa/Cairo','sa@example.test',true);
@@ -52,14 +57,9 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T03 and the capability follows the entitlement: the member cannot use Copilot yet.
-do $do$
-begin
-  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
-    where permission_key='hse.copilot.use'),'no-row'), true);
-exception when others then
-  perform set_config('me.envelope','error:'||sqlstate, true);
-end $do$;
-select extensions.is(current_setting('me.envelope',true), 'denied', 'T03 the member''s envelope denies hse.copilot.use before the exception');
+select extensions.is(
+  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where capability_key='hse.copilot.use'),
+  'denied','T03 the member''s envelope denies hse.copilot.use before the exception');
 
 reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
@@ -98,14 +98,9 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T08 the member can use Copilot now.
-do $do$
-begin
-  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
-    where permission_key='hse.copilot.use'),'no-row'), true);
-exception when others then
-  perform set_config('me.envelope','error:'||sqlstate, true);
-end $do$;
-select extensions.is(current_setting('me.envelope',true), 'allowed', 'T08 the member''s envelope allows hse.copilot.use after the exception');
+select extensions.is(
+  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where capability_key='hse.copilot.use'),
+  'allowed','T08 the member''s envelope allows hse.copilot.use after the exception');
 
 reset role;
 -- T09 nobody else gains it.
@@ -168,14 +163,9 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T16 and the capability closes with it.
-do $do$
-begin
-  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
-    where permission_key='hse.copilot.use'),'no-row'), true);
-exception when others then
-  perform set_config('me.envelope','error:'||sqlstate, true);
-end $do$;
-select extensions.is(current_setting('me.envelope',true), 'denied', 'T16 the envelope denies hse.copilot.use again after revoke');
+select extensions.is(
+  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where capability_key='hse.copilot.use'),
+  'denied','T16 the envelope denies hse.copilot.use again after revoke');
 
 reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
@@ -192,6 +182,39 @@ select extensions.ok(
     (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
     'hse.copilot'),
   'T17 an expired exception grants nothing');
+
+-- T18 an operator without member.entitlements still sees no roster: the arm is the power, not the badge.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000004',true);
+set local role authenticated;
+select extensions.is(
+  (select count(*) from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a'),
+  0::bigint,'T18 a Subowner without member.entitlements reads no memberships');
+-- T19 and cannot set an exception either.
+select extensions.throws_ok(
+  format($$select api.platform_set_member_entitlement(%L,%L,null,'hse.copilot','should be refused',true,false,null,null)$$,
+    'f1000000-0000-0000-0000-00000000000a',
+    (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002')),
+  '42501','platform_member_entitlement_not_authorized','T19 a Subowner without member.entitlements cannot set an exception');
+
+-- T20 a plain member cannot set one for themselves.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002',true);
+set local role authenticated;
+select extensions.throws_ok(
+  format($$select api.platform_set_member_entitlement(%L,%L,null,'hse.copilot','self service',true,false,null,null)$$,
+    'f1000000-0000-0000-0000-00000000000a',
+    (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002')),
+  '42501','platform_member_entitlement_not_authorized','T20 a member cannot grant themselves an exception');
+
+-- T21 the same filtered read that hid the roster from the operator also zeroed member_count in the portfolio.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
+set local role authenticated;
+select extensions.is(
+  (select (r->>'member_count')::int from jsonb_array_elements(api.platform_list_companies(100,0)->'rows') r
+    where r->>'id'='f1000000-0000-0000-0000-00000000000a'),
+  2,'T21 the portfolio counts the company''s two members');
 
 select * from extensions.finish();
 rollback;
