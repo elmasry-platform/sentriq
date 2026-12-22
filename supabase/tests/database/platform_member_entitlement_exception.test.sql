@@ -17,7 +17,7 @@
 -- T22 and T23 prove the rest of the class: the other two RPCs that resolve a membership the same way come alive
 -- with the same one-policy fix, asserted rather than assumed.
 begin;
-select extensions.plan(28);
+select extensions.plan(30);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -281,6 +281,23 @@ select extensions.is(
   (select count(*) from iam.memberships
     where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
   0::bigint,'T25 a member reads a colleague''s row as zero rows, not an error');
+
+-- T26 the widening is deliberate and bounded: an operator holding member.entitlements now reads the roster
+-- of a company it does not belong to. That is the arm 037 adds, and it is the only thing it adds.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
+set local role authenticated;
+select extensions.is(
+  (select count(*) from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a'),
+  2::bigint,'T26 the operator reads the roster of a company it does not belong to');
+
+-- T27 and the platform read boundary still holds: the same operator reads no company rows, because
+-- platform_company_read_audit_boundary is restrictive and still applies to authenticated. The to-public policy
+-- in 037 reaches the definer's role only.
+select extensions.is(
+  (select count(*) from core.tenants where id='f1000000-0000-0000-0000-00000000000a'),
+  0::bigint,'T27 the operator still reads no company rows through the authenticated path');
+reset role;
 
 select * from extensions.finish();
 rollback;
