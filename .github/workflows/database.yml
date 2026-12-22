@@ -31,7 +31,7 @@ jobs:
       - name: Catalogue snapshot is current
         run: ./scripts/export_catalog_snapshot.sh --check
       - name: Run pgTAP on the fresh database
-        run: supabase test db --local
+        run: supabase test db --local 2>&1 | tee "$RUNNER_TEMP/pgtap-1.tap"
       - name: Run F-01 and F-02 security regression probes
         shell: pwsh
         run: ./scripts/security_review_probes.ps1
@@ -49,12 +49,12 @@ jobs:
         shell: pwsh
         run: ./scripts/verify_database_concurrency_failure_cleanup.ps1
       - name: Repeat pgTAP without resetting the database
-        run: supabase test db --local
+        run: supabase test db --local 2>&1 | tee "$RUNNER_TEMP/pgtap-2.tap"
       - name: Repeat concurrency tests and verify exact cleanup
         shell: pwsh
         run: ./scripts/test_database_concurrency.ps1
       - name: Run pgTAP a third time without resetting the database
-        run: supabase test db --local
+        run: supabase test db --local 2>&1 | tee "$RUNNER_TEMP/pgtap-3.tap"
       - name: Lint the migrated local database
         run: supabase db lint --local --fail-on error --schema public,graphql_public,api,core,iam,hse,audit,private
       # CI has always built the schema from nothing, so a constraint that rejects a
@@ -65,6 +65,13 @@ jobs:
         run: |
           eval "$(supabase status -o env)"
           DB_URL="$DB_URL" ./scripts/test_populated_upgrade.sh
+      - name: Upload pgTAP output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgtap-output
+          path: ${{ runner.temp }}/pgtap-*.tap
+          if-no-files-found: warn
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
