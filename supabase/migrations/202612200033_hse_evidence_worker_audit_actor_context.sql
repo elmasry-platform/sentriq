@@ -1,6 +1,6 @@
--- 202612180122_hse_evidence_worker_audit_actor_context.sql
+-- 202612200033_hse_evidence_worker_audit_actor_context.sql
 -- HSE M05: automated worker actions are recorded as system-worker activity, with the initiating user and the request
--- correlation retained. Local draft only, NOT applied to any hosted project. Needs 084, 085 and 202612180121 (same PR).
+-- correlation retained. Local draft only, NOT applied to any hosted project. Needs 084, 085 and 202612200032 (same PR).
 --
 -- Owner requirement (relayed 2026-12-20): "Record automated actions as system-worker activity, retaining the initiating
 -- user and correlation context whenever the work was user-triggered."
@@ -22,7 +22,7 @@
 --     disabled inside the migration, and it only touches rows whose actor is null and whose summary says 'worker'.
 --
 -- Append-only stays: private.guard_audit_immutable is not modified and is re-enabled before this file ends.
--- Roll back with supabase/rollbacks/202612180122_hse_evidence_worker_audit_actor_context.rollback.sql (drops the columns:
+-- Roll back with supabase/rollbacks/202612200033_hse_evidence_worker_audit_actor_context.rollback.sql (drops the columns:
 -- the actor kind, the initiator and the correlation recorded here are lost).
 
 alter table audit.events add column if not exists actor_kind text not null default 'user';
