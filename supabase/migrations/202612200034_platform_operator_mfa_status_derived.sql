@@ -1,4 +1,4 @@
--- 202612180117 (P0 MFA): the operator roster stops claiming MFA that does not exist.
+-- 202612200034 (P0 MFA): the operator roster stops claiming MFA that does not exist.
 --
 -- Finding: migration 202612150021 added iam.platform_operators.mfa_status with
 --   NOT NULL DEFAULT 'verified_aal2', and 202612150052 writes that literal too. Nothing in the database,

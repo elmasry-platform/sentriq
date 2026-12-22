@@ -1,4 +1,4 @@
--- 202612180117: the operator roster derives MFA status from auth.mfa_factors instead of asserting it.
+-- 202612200034: the operator roster derives MFA status from auth.mfa_factors instead of asserting it.
 -- CI applies every migration first. Rolled back at the end.
 begin;
 select extensions.plan(10);
