@@ -14,8 +14,10 @@
 -- company, so before that migration the RPC could not see its own target and every call raised
 -- platform_member_entitlement_target_invalid. T18-T20 hold the boundary - an operator WITHOUT member.entitlements
 -- and a plain member still get nothing - and T21 pins the member_count the same filtered read was zeroing.
+-- T22 and T23 prove the rest of the class: the other two RPCs that resolve a membership the same way come alive
+-- with the same one-policy fix, asserted rather than assumed.
 begin;
-select extensions.plan(21);
+select extensions.plan(23);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -215,6 +217,21 @@ select extensions.is(
   (select (r->>'member_count')::int from jsonb_array_elements(api.platform_list_companies(100,0)->'rows') r
     where r->>'id'='f1000000-0000-0000-0000-00000000000a'),
   2,'T21 the portfolio counts the company''s two members');
+
+-- T22 the other RPC in the same migration that resolves a membership, platform_set_member_decision, now works
+-- for the same non-member operator: it reads the target the same way and failed the same way before 037.
+select extensions.ok(
+  api.platform_set_member_decision(
+    'f1000000-0000-0000-0000-00000000000a',
+    (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000003'),
+    'hse.copilot.use','default','Scenario 4 probe: decision path') is not null,
+  'T22 the operator can set a member decision for a company it does not belong to');
+
+-- T23 and so does the tenant-wide effective-access read, which also resolves the membership first.
+select extensions.ok(
+  api.member_effective_access('f1000000-0000-0000-0000-00000000000a',
+    (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002')) is not null,
+  'T23 the operator can read a member''s effective access');
 
 select * from extensions.finish();
 rollback;
