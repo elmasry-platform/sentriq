@@ -1,4 +1,4 @@
--- 152: the module switch creates the plan row a company never had, and the access grant it writes always ends.
+X-- 152: the module switch creates the plan row a company never had, and the access grant it writes always ends.
 --
 -- His section 1 requirement: the platform owner selects each module a company gets, each explicitly, with a
 -- one-year free default, and changes status and expiry at runtime. api.platform_entitlement_patch
@@ -24,12 +24,16 @@
 -- private.has_module_entitlement reads core.entitlement_grants (tenant-level, status active, revoked_at null,
 -- starts_at <= now() < expires_at), never core.tenant_entitlements, so the plan row and the grant are written
 -- together and the screen cannot say enabled while the authorization model says module_not_entitled.
+--
+-- The function keeps the empty search_path 202612150043 gave it: a create or replace here that named
+-- public, pg_temp again would quietly undo that hardening, and the security catalog check refuses a definer
+-- routine with a non-empty path. Every table and helper below is schema-qualified for the same reason.
 begin;
 
 create or replace function api.platform_entitlement_patch(
   p_tenant uuid, p_entitlement uuid, p_state text, p_duration_days integer, p_expires_date date,
   p_module_key text default null
-) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v core.tenant_entitlements%rowtype; v_ent uuid; v_n integer; v_key text; v_days integer;
 begin
   if not private.is_platform_operator() then raise exception 'capability_denied' using errcode='42501'; end if;
