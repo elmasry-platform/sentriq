@@ -1,4 +1,4 @@
-X-- 152: the module switch creates the plan row a company never had, and the access grant it writes always ends.
+-- 152: the module switch creates the plan row a company never had, and the access grant it writes always ends.
 --
 -- His section 1 requirement: the platform owner selects each module a company gets, each explicitly, with a
 -- one-year free default, and changes status and expiry at runtime. api.platform_entitlement_patch
