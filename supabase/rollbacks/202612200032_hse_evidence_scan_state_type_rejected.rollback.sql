@@ -1,4 +1,4 @@
--- Rollback for 202612180121_hse_evidence_scan_state_type_rejected.sql.
+-- Rollback for 202612200032_hse_evidence_scan_state_type_rejected.sql.
 -- The old constraint cannot hold 'type_rejected', so rows that carry it are first mapped back to 'infected' (the value 084 wrote
 -- for them anyway). That is lossless for the display column: the reason stays in hse.evidence_scan_results.state.
 -- The function is restored to its 084 text.
