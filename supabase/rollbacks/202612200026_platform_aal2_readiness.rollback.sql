@@ -1,4 +1,4 @@
--- Rollback of 202612200003: back to the 057 behaviour.
+-- Rollback of 202612200026: back to the 057 behaviour.
 -- A missing settings row is "not required" again; the enrolment check on switching ON is gone; the service_role
 -- membership-status path accepts operator actors regardless of the AAL switch.
 CREATE OR REPLACE FUNCTION api.set_membership_status(p_tenant_id uuid, p_membership_id uuid, p_status text, p_actor_user_id uuid, p_reason text)
