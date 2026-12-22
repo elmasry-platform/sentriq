@@ -9,6 +9,10 @@
 -- This is the acceptance test for that mechanism, and it is also the tripwire: if anyone later makes the
 -- entitlement gate require a company subscription for the feature, T07 and T08 fail loudly. It touches no real
 -- company - the tenant, the memberships and the operator are all fixtures inside this transaction.
+--
+-- T03, T08 and T16 read the capability envelope, but through a guarded block: a raising envelope is recorded as
+-- its SQLSTATE and asserted like any other value, so a failure there says whether the gate refused or the
+-- envelope itself broke instead of aborting the whole file.
 begin;
 select extensions.plan(17);
 grant usage on schema extensions to anon, authenticated, service_role;
@@ -48,9 +52,14 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T03 and the capability follows the entitlement: the member cannot use Copilot yet.
-select extensions.is(
-  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where permission_key='hse.copilot.use'),
-  'denied','T03 the member''s envelope denies hse.copilot.use before the exception');
+do $do$
+begin
+  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
+    where permission_key='hse.copilot.use'),'no-row'), true);
+exception when others then
+  perform set_config('me.envelope','error:'||sqlstate, true);
+end $do$;
+select extensions.is(current_setting('me.envelope',true), 'denied', 'T03 the member''s envelope denies hse.copilot.use before the exception');
 
 reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
@@ -89,9 +98,14 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T08 the member can use Copilot now.
-select extensions.is(
-  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where permission_key='hse.copilot.use'),
-  'allowed','T08 the member''s envelope allows hse.copilot.use after the exception');
+do $do$
+begin
+  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
+    where permission_key='hse.copilot.use'),'no-row'), true);
+exception when others then
+  perform set_config('me.envelope','error:'||sqlstate, true);
+end $do$;
+select extensions.is(current_setting('me.envelope',true), 'allowed', 'T08 the member''s envelope allows hse.copilot.use after the exception');
 
 reset role;
 -- T09 nobody else gains it.
@@ -154,9 +168,14 @@ select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002'
 set local role authenticated;
 
 -- T16 and the capability closes with it.
-select extensions.is(
-  (select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a') where permission_key='hse.copilot.use'),
-  'denied','T16 the envelope denies hse.copilot.use again after revoke');
+do $do$
+begin
+  perform set_config('me.envelope', coalesce((select effective from api.my_capabilities('f1000000-0000-0000-0000-00000000000a')
+    where permission_key='hse.copilot.use'),'no-row'), true);
+exception when others then
+  perform set_config('me.envelope','error:'||sqlstate, true);
+end $do$;
+select extensions.is(current_setting('me.envelope',true), 'denied', 'T16 the envelope denies hse.copilot.use again after revoke');
 
 reset role;
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
