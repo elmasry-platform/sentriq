@@ -17,7 +17,8 @@
 -- T22 and T23 prove the rest of the class: the other two RPCs that resolve a membership the same way come alive
 -- with the same one-policy fix, asserted rather than assumed.
 begin;
-select extensions.plan(23);
+select extensions.plan(25);
+-- select extensions.plan(23);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -232,6 +233,27 @@ select extensions.ok(
   api.member_effective_access('f1000000-0000-0000-0000-00000000000a',
     (select id from iam.memberships where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002')) is not null,
   'T23 the operator can read a member''s effective access');
+
+-- T24 a plain member still reads their own row: the arm the fix adds must not cost anyone their own record.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000002',true);
+set local role authenticated;
+select extensions.is(
+  (select count(*) from iam.memberships
+    where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
+  1::bigint,'T24 a member reads their own membership row');
+
+-- T25 and reading a colleague's row answers zero rather than raising: the exact shape of the defect the first
+-- version of this migration shipped. The third arm is evaluated for that row - the caller does not own it,
+-- manages nothing, and it is not an employee - so a predicate the caller cannot execute would abort the query
+-- with permission denied instead of returning no rows.
+reset role;
+select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000003',true);
+set local role authenticated;
+select extensions.is(
+  (select count(*) from iam.memberships
+    where tenant_id='f1000000-0000-0000-0000-00000000000a' and user_id='f0000000-0000-0000-0000-000000000002'),
+  0::bigint,'T25 a member reads a colleague''s row as zero rows, not an error');
 
 select * from extensions.finish();
 rollback;
