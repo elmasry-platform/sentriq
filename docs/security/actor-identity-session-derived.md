@@ -45,3 +45,7 @@ select count(*) from audit.events where actor_role = 'system';                  
 - The evidence worker cannot log in yet: `sentriq_evidence_worker.rolcanlogin = false`. Until it gets a login identity it cannot stamp `sentriq.system_actor='evidence_worker'`; its writes land as the generic `automation` identity. That is attributed, not anonymous, but not yet specific.
 - The intended service caller (ADR 0001's Laravel application) is not in any repository I can read, so whether it derives the actor before calling the machine forms is NOT VERIFIED.
 - `api.platform_read_company` and `api.platform_set_membership_status` are outside this change; they are owned by the platform-surface work.
+
+## Base this was verified against
+
+Green on 20 Dec 2026 against main `cd72b5f`. Re-run on 22 Dec 2026 against main `5a6ac2c1` so the green tick applies to the current base; the branch content is unchanged.
