@@ -1,5 +1,5 @@
--- Rollback for 202612180122_hse_evidence_worker_audit_actor_context.sql.
--- Restores the four worker functions to their text before this migration (report_scan from 202612180121, the three
+-- Rollback for 202612200033_hse_evidence_worker_audit_actor_context.sql.
+-- Restores the four worker functions to their text before this migration (report_scan from 202612200032, the three
 -- cleanup and quarantine functions from 085), then drops the new columns. Dropping them discards the actor kind, the
 -- initiator and the correlation recorded by this migration; the evidence rows and their uploaded_by and
 -- client_request_id are untouched, so the information can be recomputed.
