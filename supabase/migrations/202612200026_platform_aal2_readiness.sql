@@ -1,4 +1,4 @@
--- 202612200003 (security P0): MFA / AAL2 readiness. PREPARATION ONLY: this migration does NOT turn AAL2 on.
+-- 202612200026 (security P0): MFA / AAL2 readiness. PREPARATION ONLY: this migration does NOT turn AAL2 on.
 -- iam.platform_security_settings.require_aal2 stays exactly as it is (false on recovera at the time of writing).
 --
 -- 1. private.platform_aal_ok(): a MISSING settings row used to mean "not required" (open). It now means
@@ -131,7 +131,7 @@ begin
     from iam.platform_operators po
    where po.user_id=p_actor_user_id and po.active;
 
-  -- 202612200003: this service_role path cannot see the actor's session assurance level (aal). While the
+  -- 202612200026: this service_role path cannot see the actor's session assurance level (aal). While the
   -- platform requires aal2, an operator actor is refused here; operators use api.platform_set_membership_status
   -- with their own session, where aal2 is checked. Company Superadmin actors are unaffected.
   if v_actor_operator_role is not null and private.platform_aal2_required() then
