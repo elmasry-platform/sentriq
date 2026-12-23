@@ -71,7 +71,7 @@ insert into iam.roles(tenant_id,role_key,label,role_family,created_by) values
  ('c1b00000-0000-0000-0000-00000000000b','sc_admin','Suspended probe admin','employee','a0000000-0000-0000-0000-000000000001');
 insert into iam.role_permissions(role_id,permission_key,scope_kind,can_read,can_write)
  select r.id,p.k,'tenant',true,p.w from iam.roles r
- join (values ('view_all',false),('scope_assign',true),('create_edit',true),('hse.findings.manage',true)) p(k,w) on true
+ join (values ('view_all',false),('create_edit',true),('hse.findings.manage',true)) p(k,w) on true
  where r.role_key='sc_admin';
 insert into iam.role_versions(tenant_id,role_id,version_no,role_family,status,created_by,published_at)
  select tenant_id,id,1,role_family,'published','a0000000-0000-0000-0000-000000000001',now() from iam.roles where role_key='sc_admin';
@@ -86,6 +86,11 @@ insert into iam.membership_roles(tenant_id,membership_id,role_id,role_version_id
  from iam.roles r join iam.role_versions rv on rv.role_id=r.id and rv.version_no=1
  join iam.memberships m on m.tenant_id=r.tenant_id
  where r.role_key='sc_admin';
+-- scope_assign is a management permission: private.guard_functional_role_permissions refuses it on a role, so it
+-- arrives as a per-member decision, the way a real company admin receives scope management.
+insert into iam.member_permission_decisions(tenant_id,membership_id,permission_key,decision,scope_kind,can_read,can_write,granted_by,reason)
+select m.tenant_id,m.id,'scope_assign','allow','tenant',true,true,'a0000000-0000-0000-0000-000000000001','Fixture: company admin scope management'
+ from iam.memberships m where m.tenant_id in ('c1a00000-0000-0000-0000-00000000000a','c1b00000-0000-0000-0000-00000000000b');
 
 insert into core.org_units(id,tenant_id,name) values
  ('c2a00000-0000-0000-0000-0000000000f1','c1a00000-0000-0000-0000-00000000000a','A operations'),
