@@ -7,7 +7,7 @@
 -- Fixture: Company A has Site 1 and Site 2, Company B has Site 3. Every name, title and code carries its site (S1-, S2-,
 -- S3-), so a leak is visible as text and not only as a count.
 begin;
-select extensions.plan(104);
+select extensions.plan(126);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 
@@ -289,10 +289,32 @@ select extensions.is((select count(*) from pg_proc p join pg_namespace n on n.oi
 select extensions.is((select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname in ('api','private') and p.prosecdef and p.proname ~ '^(report_rows|hse_dashboard|hse_company_wide|hse_accessible|hse_sites_allowed|hse_own_task|hse_review_stage|hse_visible|hse_report_sites|assert_hse)'
     and not coalesce(p.proconfig,'{}') @> array['search_path=""']),0::bigint,'S70 every definer function involved keeps the empty search_path');
-select pg_temp.act_as(1); set local role authenticated;
+
+-- ===== Platform entry is required for direct RPCs =====
+reset role; select pg_temp.act_as(1); set local role authenticated;
+select extensions.throws_ok($$select api.assert_tenant_id('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S105 operator 1 without entry cannot call api.assert_tenant_id');
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000a','findings')$$,'42501',null,'S106 operator 1 without entry cannot call api.report_rows');
+select extensions.throws_ok($$select api.hse_dashboard_overview('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S107 operator 1 without entry cannot call api.hse_dashboard_overview');
+select extensions.throws_ok($$select api.hse_dashboard_company_home('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S108 operator 1 without entry cannot call api.hse_dashboard_company_home');
+select extensions.throws_ok($$select api.report_findings('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S109 operator 1 without entry cannot call api.report_findings');
+select extensions.throws_ok($$select api.report_actions('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S110 operator 1 without entry cannot call api.report_actions');
+select api.platform_enter_company('61000000-0000-0000-0000-00000000000a');
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000b','findings')$$,'42501',null,'S111 operator 1 cannot use A entry for B');
+select extensions.is(api.authorize('61000000-0000-0000-0000-00000000000a','hse.reports.read','write'),false,'S112 operator 1 entry is read-only');
+select api.platform_enter_company('61000000-0000-0000-0000-00000000000b');
 select extensions.is(pg_temp.report('findings')||' '||pg_temp.report('actions')||' '||pg_temp.report('inspections')||' '||pg_temp.report('findings',null,'b'),'8|S1,S2 4|S1,S2 6|S1,S2 1|S3','S71 the Platform Owner keeps every company');
 select extensions.is(pg_temp.overview()||' '||pg_temp.home(),'8/4/1/3 4 6 S1,S2 2 4 2 operational sites 3 engagements have no supervisor S1,S2','S72 and both dashboards company-wide');
 reset role; select pg_temp.act_as(2); set local role authenticated;
+select extensions.throws_ok($$select api.assert_tenant_id('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S113 operator 2 without entry cannot call api.assert_tenant_id');
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000a','findings')$$,'42501',null,'S114 operator 2 without entry cannot call api.report_rows');
+select extensions.throws_ok($$select api.hse_dashboard_overview('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S115 operator 2 without entry cannot call api.hse_dashboard_overview');
+select extensions.throws_ok($$select api.hse_dashboard_company_home('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S116 operator 2 without entry cannot call api.hse_dashboard_company_home');
+select extensions.throws_ok($$select api.report_findings('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S117 operator 2 without entry cannot call api.report_findings');
+select extensions.throws_ok($$select api.report_actions('61000000-0000-0000-0000-00000000000a')$$,'42501',null,'S118 operator 2 without entry cannot call api.report_actions');
+select api.platform_enter_company('61000000-0000-0000-0000-00000000000a');
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000b','findings')$$,'42501',null,'S119 operator 2 cannot use A entry for B');
+select extensions.is(api.authorize('61000000-0000-0000-0000-00000000000a','hse.reports.read','write'),false,'S120 operator 2 entry is read-only');
+select api.platform_enter_company('61000000-0000-0000-0000-00000000000b');
 select extensions.is(pg_temp.report('findings')||' '||pg_temp.report('actions')||' '||pg_temp.report('inspections')||' '||pg_temp.report('findings',null,'b'),'8|S1,S2 4|S1,S2 6|S1,S2 1|S3','S73 the Subowner keeps every company');
 select extensions.is(pg_temp.overview()||' '||pg_temp.home(),'8/4/1/3 4 6 S1,S2 2 4 2 operational sites 3 engagements have no supervisor S1,S2','S74 and both dashboards company-wide');
 reset role;
@@ -410,6 +432,21 @@ select pg_temp.act_as(5); set local role authenticated;
 select extensions.is(pg_temp.report('findings')||' '||pg_temp.overview(),'denied denied','S81 a suspended member is refused');
 reset role;
 select extensions.is((select count(*) from iam.permission_catalog where permission_key='hse.reports.read' and enabled),1::bigint,'S82 the reporting key is the catalogue''s own');
+
+
+-- An entry never grants access to an unentitled HSE module.
+reset role;
+delete from core.entitlement_grants where tenant_id='61000000-0000-0000-0000-00000000000b' and module_key='hse';
+select pg_temp.act_as(1); set local role authenticated;
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000b','findings')$$,'42501',null,'S121 operator 1 cannot call api.report_rows without HSE entitlement');
+select extensions.throws_ok($$select api.hse_dashboard_overview('61000000-0000-0000-0000-00000000000b')$$,'42501',null,'S122 operator 1 cannot call api.hse_dashboard_overview without HSE entitlement');
+select extensions.throws_ok($$select api.hse_dashboard_company_home('61000000-0000-0000-0000-00000000000b')$$,'42501',null,'S123 operator 1 cannot call api.hse_dashboard_company_home without HSE entitlement');
+reset role;
+select pg_temp.act_as(2); set local role authenticated;
+select extensions.throws_ok($$select api.report_rows('61000000-0000-0000-0000-00000000000b','findings')$$,'42501',null,'S124 operator 2 cannot call api.report_rows without HSE entitlement');
+select extensions.throws_ok($$select api.hse_dashboard_overview('61000000-0000-0000-0000-00000000000b')$$,'42501',null,'S125 operator 2 cannot call api.hse_dashboard_overview without HSE entitlement');
+select extensions.throws_ok($$select api.hse_dashboard_company_home('61000000-0000-0000-0000-00000000000b')$$,'42501',null,'S126 operator 2 cannot call api.hse_dashboard_company_home without HSE entitlement');
+reset role;
 
 select * from extensions.finish();
 rollback;
