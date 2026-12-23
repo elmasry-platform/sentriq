@@ -207,13 +207,17 @@ select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000001'
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
 do $$ declare v text; begin
-  begin v := (select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'); exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
-  raise notice 'OPERATOR v_platform_companies -> %', coalesce(v,'(no row)');
+  begin v := (select r->>'status' from jsonb_array_elements(api.platform_list_companies(100,0)->'rows') r where r->>'id'='c1a00000-0000-0000-0000-00000000000a'); exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'OPERATOR platform_list_companies -> %', coalesce(v,'(no row)');
   begin perform api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a'); v:='entered';
   exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
   raise notice 'OPERATOR enter_company -> %', v;
 end $$;
-select extensions.is((select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T20 the platform console still lists the suspended company with its status');
+-- api.v_platform_companies is security_invoker over core.tenants and the restrictive platform read boundary makes it
+-- return ZERO rows for a platform operator by design (202612200022 says so in its own header). The console's register is
+-- api.platform_list_companies, which is definer, operator-gated, audited and unfiltered by status - so a suspended
+-- company must still appear there, which is what the control plane needs to manage it.
+select extensions.is((select r->>'status' from jsonb_array_elements(api.platform_list_companies(100,0)->'rows') r where r->>'id'='c1a00000-0000-0000-0000-00000000000a'),'suspended','T20 the platform register still lists the suspended company with its status');
 select extensions.throws_ok($$select api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a')$$,'22023',NULL,'T21 and the platform owner cannot enter it while it is suspended');
 select extensions.is(api.platform_company_status('c1a00000-0000-0000-0000-00000000000a','active','probe: re-enabled after the data-denial test')->>'status','active','T22 the platform owner re-enables it');
 reset role;
