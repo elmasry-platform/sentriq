@@ -1,0 +1,149 @@
+-- A suspended company's members cannot read or change workspace data, with the application and its
+-- auth guard entirely out of the picture.
+--
+-- Why this file exists: the backend guard (feat/suspended-company-workspace) fails OPEN when the status
+-- read errors, and a guard that fails open cannot be the denial. So the denial has to be a property of
+-- the database, and the question is whether it already is. It is: every workspace policy calls a
+-- permission helper (private.can_access_hse, private.phase1_permission_allowed, private.can_access_core)
+-- and each of those resolves the actor through `join core.tenants t ... and t.status='active'`. This
+-- file measures that rather than asserting it from the migration text, and it measures it the way the
+-- acceptance criterion words it: as the member, against the real tables and the real views the API
+-- serves, with no request-level status lookup to fail open.
+--
+-- The four things it pins:
+--   * the workspace is closed to the member the moment the company is suspended (T08-T15);
+--   * the evidence bucket follows, so a suspended company cannot write bytes even for an evidence row
+--     that was already pending before the suspension (T16);
+--   * api.my_capabilities refuses rather than answering an empty envelope, so the app cannot paint a
+--     workspace for someone who can read nothing (T17);
+--   * the control plane still manages the company (T20-T23), the denial is scoped to that one company
+--     (T19), and it is a lock rather than damage: re-enabling restores reads and writes (T24-T25).
+--
+-- The one deliberate exception is T18: a member of a suspended company can still read that company's own
+-- row (name and status), because private.is_active_member_of does not look at tenant status. That is what
+-- lets the app name the company on the refusal screen.
+--
+-- No real company is touched: both tenants, both members and the operator are fixtures in this
+-- transaction, and nothing here is committed.
+begin;
+select extensions.plan(25);
+grant usage on schema extensions to anon, authenticated, service_role;
+grant execute on all functions in schema extensions to anon, authenticated, service_role;
+-- Match real Supabase: the API roles hold table privileges on storage.objects, so the denial in T16 is
+-- RLS, not a missing grant.
+grant select,insert,update,delete on storage.objects to anon, authenticated, service_role;
+
+insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) values
+ ('a0000000-0000-0000-0000-000000000001','authenticated','authenticated','sc-operator@example.test','',now(),'{}','{}',now(),now()),
+ ('a0000000-0000-0000-0000-000000000002','authenticated','authenticated','sc-member-a@example.test','',now(),'{}','{}',now(),now()),
+ ('a0000000-0000-0000-0000-000000000003','authenticated','authenticated','sc-member-b@example.test','',now(),'{}','{}',now(),now());
+select private.bootstrap_platform_owner('a0000000-0000-0000-0000-000000000001');
+
+insert into core.tenants(id,code,name,created_by,timezone,primary_superadmin_email,profile_complete) values
+ ('c1a00000-0000-0000-0000-00000000000a','SC-A','Suspend probe A','a0000000-0000-0000-0000-000000000001','Africa/Cairo','a@example.test',true),
+ ('c1b00000-0000-0000-0000-00000000000b','SC-B','Suspend probe B','a0000000-0000-0000-0000-000000000001','Africa/Cairo','b@example.test',true);
+insert into iam.memberships(id,tenant_id,user_id,member_role,status,display_name,email) values
+ ('c4a00000-0000-0000-0000-000000000001','c1a00000-0000-0000-0000-00000000000a','a0000000-0000-0000-0000-000000000002','company_superadmin','active','Member A','sc-member-a@example.test'),
+ ('c4b00000-0000-0000-0000-000000000001','c1b00000-0000-0000-0000-00000000000b','a0000000-0000-0000-0000-000000000003','company_superadmin','active','Member B','sc-member-b@example.test');
+insert into core.org_units(id,tenant_id,name) values
+ ('c2a00000-0000-0000-0000-0000000000f1','c1a00000-0000-0000-0000-00000000000a','A operations'),
+ ('c2b00000-0000-0000-0000-0000000000f1','c1b00000-0000-0000-0000-00000000000b','B operations');
+insert into core.sites(id,tenant_id,org_unit_id,name,code) values
+ ('c2a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000f1','A site','SCA'),
+ ('c2b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','c2b00000-0000-0000-0000-0000000000f1','B site','SCB');
+insert into iam.site_access(tenant_id,membership_id,site_id,granted_by) values
+ ('c1a00000-0000-0000-0000-00000000000a','c4a00000-0000-0000-0000-000000000001','c2a00000-0000-0000-0000-0000000000a1','a0000000-0000-0000-0000-000000000001'),
+ ('c1b00000-0000-0000-0000-00000000000b','c4b00000-0000-0000-0000-000000000001','c2b00000-0000-0000-0000-0000000000b1','a0000000-0000-0000-0000-000000000001');
+
+-- The inspection chain a finding hangs off. Fixture writes bypass the workflow triggers.
+set local session_replication_role = replica;
+insert into hse.form_templates(id,tenant_id,title,category,status,revision,definition,owner_membership_id,created_by) values
+ ('c5a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','{"en":"T"}','t','published',1,'{}','c4a00000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001'),
+ ('c5b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','{"en":"T"}','t','published',1,'{}','c4b00000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001');
+insert into hse.form_versions(id,tenant_id,template_id,version,snapshot,published_by) values
+ ('c6a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','c5a00000-0000-0000-0000-0000000000a1',1,'{}','a0000000-0000-0000-0000-000000000001'),
+ ('c6b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','c5b00000-0000-0000-0000-0000000000b1',1,'{}','a0000000-0000-0000-0000-000000000001');
+insert into hse.inspections(id,tenant_id,site_id,template_id,form_version_id,title,inspector_membership_id,status,current_stage,submitted_at) values
+ ('c7a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c5a00000-0000-0000-0000-0000000000a1','c6a00000-0000-0000-0000-0000000000a1','A inspection','c4a00000-0000-0000-0000-000000000001','submitted','reviewer_1',now()),
+ ('c7b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','c2b00000-0000-0000-0000-0000000000b1','c5b00000-0000-0000-0000-0000000000b1','c6b00000-0000-0000-0000-0000000000b1','B inspection','c4b00000-0000-0000-0000-000000000001','submitted','reviewer_1',now());
+insert into hse.findings(id,tenant_id,site_id,inspection_id,title,created_by) values
+ ('c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','A finding','a0000000-0000-0000-0000-000000000001'),
+ ('c8b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','c2b00000-0000-0000-0000-0000000000b1','c7b00000-0000-0000-0000-0000000000b1','B finding','a0000000-0000-0000-0000-000000000001');
+insert into hse.people(id,tenant_id,display_name,person_kind,created_by,membership_id) values
+ ('c9a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','A person','employee','a0000000-0000-0000-0000-000000000001','c4a00000-0000-0000-0000-000000000001'),
+ ('c9b00000-0000-0000-0000-0000000000b1','c1b00000-0000-0000-0000-00000000000b','B person','employee','a0000000-0000-0000-0000-000000000001','c4b00000-0000-0000-0000-000000000001');
+-- A pending upload that exists BEFORE the suspension: the object key the storage insert in T16 will use.
+insert into hse.evidence_files(id,tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by,status) values
+ ('caa00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','finding','c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','pre.png','image/png',10,'a0000000-0000-0000-0000-000000000002','pending');
+set local session_replication_role = origin;
+insert into storage.buckets(id,name,public) values ('sentriq-hse-evidence','sentriq-hse-evidence',false) on conflict do nothing;
+
+-- Baseline: with the company active, the member really does reach this data. Without this the denials
+-- below would prove nothing - an empty table looks exactly like a denial.
+reset role;
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T01 an active company''s superadmin reads its sites');
+select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T02 and reads its findings');
+select extensions.is((select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T03 and reads them through the view the API serves');
+select extensions.is((select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T04 and reads its people');
+select extensions.ok((select count(*) from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a')) > 0,'T05 and the capability envelope answers while the company is active');
+
+-- The platform owner suspends it. This is the only write that changes state, and it is audited.
+reset role;
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is(api.platform_company_status('c1a00000-0000-0000-0000-00000000000a','suspended','probe: suspended for the data-denial test')->>'status','suspended','T06 the platform owner suspends the company');
+reset role;
+select extensions.is((select count(*) from audit.events where tenant_id='c1a00000-0000-0000-0000-00000000000a' and action_key='platform.company.status.suspended' and note='probe: suspended for the data-denial test'),1::bigint,'T07 the suspension is audited with its reason');
+
+-- Now the member again, with no request-level status lookup anywhere: whatever denies below is the
+-- database, not the application.
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T08 a suspended company''s superadmin reads no sites');
+select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T09 and no findings');
+select extensions.is((select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T10 and the API view returns nothing either');
+select extensions.is((select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T11 and no people');
+select extensions.is((select count(*) from core.org_units where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T12 and no org units');
+select extensions.throws_ok($$insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','smuggled finding','a0000000-0000-0000-0000-000000000002')$$,'42501','T13 a suspended company''s superadmin cannot insert a finding');
+with u as (
+  update core.sites set name='renamed by a suspended company' where tenant_id='c1a00000-0000-0000-0000-00000000000a' returning 1
+) select extensions.is((select count(*) from u),0::bigint,'T14 and cannot update a site');
+select extensions.throws_ok($$insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','finding','c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/post-suspension.png','post.png','image/png',10,'a0000000-0000-0000-0000-000000000002')$$,'42501','T15 and cannot register a new evidence file');
+select extensions.throws_ok($$insert into storage.objects(bucket_id,name,owner) values ('sentriq-hse-evidence','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','a0000000-0000-0000-0000-000000000002')$$,'42501','T16 and cannot write bytes for an evidence row that was pending before the suspension');
+select extensions.throws_ok($$select * from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a')$$,'42501','T17 api.my_capabilities refuses instead of answering an empty envelope');
+select extensions.is((select status from core.tenants where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T18 but the member can still read the company''s own row, name and status, for the refusal screen');
+
+-- Scoped, not global: a member of another, active company is untouched by this suspension.
+reset role;
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000003',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is((select count(*) from hse.findings where tenant_id='c1b00000-0000-0000-0000-00000000000b'),1::bigint,'T19 a member of another active company still reads their own findings');
+
+-- The control plane still manages the suspended company.
+reset role;
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is((select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T20 the platform console still lists the suspended company with its status');
+select extensions.throws_ok($$select api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a')$$,'22023','T21 and the platform owner cannot enter it while it is suspended');
+select extensions.is(api.platform_company_status('c1a00000-0000-0000-0000-00000000000a','active','probe: re-enabled after the data-denial test')->>'status','active','T22 the platform owner re-enables it');
+reset role;
+select extensions.is((select count(*) from audit.events where tenant_id='c1a00000-0000-0000-0000-00000000000a' and action_key='platform.company.status.active'),1::bigint,'T23 the re-enable is audited too');
+
+-- A lock, not damage: everything the member had is still there and writable once the company is active.
+select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T24 re-enabling restores the member''s reads');
+with u as (
+  update core.sites set name='A site' where tenant_id='c1a00000-0000-0000-0000-00000000000a' returning 1
+) select extensions.is((select count(*) from u),1::bigint,'T25 and restores the member''s writes');
+
+select * from extensions.finish();
+rollback;
