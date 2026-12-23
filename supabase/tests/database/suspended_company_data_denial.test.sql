@@ -64,34 +64,14 @@ insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,gr
  from core.tenant_entitlements e
  where e.tenant_id in ('c1a00000-0000-0000-0000-00000000000a','c1b00000-0000-0000-0000-00000000000b') and e.module_key='hse';
 
--- A published role carrying the phase-1 keys. This is what makes the baseline reads real: the member holds
--- view_all, scope_assign and create_edit through a role, the way a real company admin does.
-insert into iam.roles(tenant_id,role_key,label,role_family,created_by) values
- ('c1a00000-0000-0000-0000-00000000000a','sc_admin','Suspended probe admin','admin','a0000000-0000-0000-0000-000000000001'),
- ('c1b00000-0000-0000-0000-00000000000b','sc_admin','Suspended probe admin','admin','a0000000-0000-0000-0000-000000000001');
-insert into iam.role_permissions(role_id,permission_key,scope_kind,can_read,can_write)
- select r.id,p.k,'tenant',true,p.w from iam.roles r
- join (values ('view_all',false),('create_edit',true),('hse.findings.manage',true)) p(k,w) on true
- where r.role_key='sc_admin';
-insert into iam.role_versions(tenant_id,role_id,version_no,role_family,status,created_by,published_at)
- select tenant_id,id,1,role_family,'published','a0000000-0000-0000-0000-000000000001',now() from iam.roles where role_key='sc_admin';
-alter table iam.role_version_permissions disable trigger role_version_permission_immutable;
-insert into iam.role_version_permissions(role_version_id,permission_key,scope_kind,can_read,can_write)
- select rv.id,rp.permission_key,rp.scope_kind,rp.can_read,rp.can_write
- from iam.role_versions rv join iam.role_permissions rp on rp.role_id=rv.role_id
- join iam.roles r on r.id=rv.role_id where r.role_key='sc_admin';
-alter table iam.role_version_permissions enable trigger role_version_permission_immutable;
-insert into iam.membership_roles(tenant_id,membership_id,role_id,role_version_id,granted_by)
- select r.tenant_id,m.id,r.id,rv.id,'a0000000-0000-0000-0000-000000000001'
- from iam.roles r join iam.role_versions rv on rv.role_id=r.id and rv.version_no=1
- join iam.memberships m on m.tenant_id=r.tenant_id
- where r.role_key='sc_admin';
--- scope_assign is a management permission: private.guard_functional_role_permissions refuses it on a role, so it
--- arrives as a per-member decision, the way a real company admin receives scope management.
-insert into iam.member_permission_decisions(tenant_id,membership_id,permission_key,decision,scope_kind,can_read,can_write,granted_by,reason)
-select m.tenant_id,m.id,'scope_assign','allow','tenant',true,true,'a0000000-0000-0000-0000-000000000001','Fixture: company admin scope management'
- from iam.memberships m where m.tenant_id in ('c1a00000-0000-0000-0000-00000000000a','c1b00000-0000-0000-0000-00000000000b');
-
+-- The members are company_superadmin, which is the arm both helpers short-circuit on: private.can_access_hse takes
+-- `m.member_role='company_superadmin' or <permission row>`, and private.phase1_permission_allowed ends in the same
+-- superadmin arm unless a iam.superadmin_capability_limits row narrows it (none here). So the fixture needs no role
+-- and no per-member decision - and it cannot have one anyway: a management permission cannot live on a functional
+-- role (private.guard_functional_role_permissions), and a member decision must be granted by someone who holds the
+-- permission in that tenant (private.assert_permission_grantable), which the platform operator does not.
+-- What it does need is the entitlement, on both tables: can_access_hse reads core.tenant_entitlements and
+-- private.has_module_entitlement reads core.entitlement_grants.
 insert into core.org_units(id,tenant_id,name) values
  ('c2a00000-0000-0000-0000-0000000000f1','c1a00000-0000-0000-0000-00000000000a','A operations'),
  ('c2b00000-0000-0000-0000-0000000000f1','c1b00000-0000-0000-0000-00000000000b','B operations');
