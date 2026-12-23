@@ -10,6 +10,10 @@
 -- acceptance criterion words it: as the member, against the real tables and the real views the API
 -- serves, with no request-level status lookup to fail open.
 --
+-- The fixture is deliberately a FULL member: an HSE entitlement on both tables, and a published role that
+-- carries view_all, scope_assign and create_edit. Without that the baseline reads would be empty and every
+-- denial below would pass for the wrong reason - an empty table looks exactly like a refusal.
+--
 -- The four things it pins:
 --   * the workspace is closed to the member the moment the company is suspended (T08-T15);
 --   * the evidence bucket follows, so a suspended company cannot write bytes even for an evidence row
@@ -22,6 +26,9 @@
 -- The one deliberate exception is T18: a member of a suspended company can still read that company's own
 -- row (name and status), because private.is_active_member_of does not look at tenant status. That is what
 -- lets the app name the company on the refusal screen.
+--
+-- Diagnostics: the DO blocks raise NOTICEs with the actual values and SQLSTATEs, because the CI log shows
+-- only "Failed tests: <numbers>" and not the assertion messages.
 --
 -- No real company is touched: both tenants, both members and the operator are fixtures in this
 -- transaction, and nothing here is committed.
@@ -45,6 +52,41 @@ insert into core.tenants(id,code,name,created_by,timezone,primary_superadmin_ema
 insert into iam.memberships(id,tenant_id,user_id,member_role,status,display_name,email) values
  ('c4a00000-0000-0000-0000-000000000001','c1a00000-0000-0000-0000-00000000000a','a0000000-0000-0000-0000-000000000002','company_superadmin','active','Member A','sc-member-a@example.test'),
  ('c4b00000-0000-0000-0000-000000000001','c1b00000-0000-0000-0000-00000000000b','a0000000-0000-0000-0000-000000000003','company_superadmin','active','Member B','sc-member-b@example.test');
+
+-- Both entitlement tables, because the two halves of the schema read different ones: can_access_hse reads
+-- core.tenant_entitlements, and private.has_module_entitlement (behind the phase-1 helpers) reads
+-- core.entitlement_grants.
+insert into core.tenant_entitlements(tenant_id,module_key,status,changed_by)
+ select x,'hse','active','a0000000-0000-0000-0000-000000000001'
+ from (values ('c1a00000-0000-0000-0000-00000000000a'::uuid),('c1b00000-0000-0000-0000-00000000000b'::uuid)) v(x);
+insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment,source_kind,legacy_entitlement_id)
+ select e.tenant_id,e.module_key,e.created_at,'infinity'::timestamptz,e.changed_by,'Synthetic suspended-company fixture','complimentary','legacy_backfill',e.id
+ from core.tenant_entitlements e
+ where e.tenant_id in ('c1a00000-0000-0000-0000-00000000000a','c1b00000-0000-0000-0000-00000000000b') and e.module_key='hse';
+
+-- A published role carrying the phase-1 keys. This is what makes the baseline reads real: the member holds
+-- view_all, scope_assign and create_edit through a role, the way a real company admin does.
+insert into iam.roles(tenant_id,role_key,label,role_family,created_by) values
+ ('c1a00000-0000-0000-0000-00000000000a','sc_admin','Suspended probe admin','employee','a0000000-0000-0000-0000-000000000001'),
+ ('c1b00000-0000-0000-0000-00000000000b','sc_admin','Suspended probe admin','employee','a0000000-0000-0000-0000-000000000001');
+insert into iam.role_permissions(role_id,permission_key,scope_kind,can_read,can_write)
+ select r.id,p.k,'tenant',true,p.w from iam.roles r
+ join (values ('view_all',false),('scope_assign',true),('create_edit',true),('hse.findings.manage',true)) p(k,w) on true
+ where r.role_key='sc_admin';
+insert into iam.role_versions(tenant_id,role_id,version_no,role_family,status,created_by,published_at)
+ select tenant_id,id,1,role_family,'published','a0000000-0000-0000-0000-000000000001',now() from iam.roles where role_key='sc_admin';
+alter table iam.role_version_permissions disable trigger role_version_permission_immutable;
+insert into iam.role_version_permissions(role_version_id,permission_key,scope_kind,can_read,can_write)
+ select rv.id,rp.permission_key,rp.scope_kind,rp.can_read,rp.can_write
+ from iam.role_versions rv join iam.role_permissions rp on rp.role_id=rv.role_id
+ join iam.roles r on r.id=rv.role_id where r.role_key='sc_admin';
+alter table iam.role_version_permissions enable trigger role_version_permission_immutable;
+insert into iam.membership_roles(tenant_id,membership_id,role_id,role_version_id,granted_by)
+ select r.tenant_id,m.id,r.id,rv.id,'a0000000-0000-0000-0000-000000000001'
+ from iam.roles r join iam.role_versions rv on rv.role_id=r.id and rv.version_no=1
+ join iam.memberships m on m.tenant_id=r.tenant_id
+ where r.role_key='sc_admin';
+
 insert into core.org_units(id,tenant_id,name) values
  ('c2a00000-0000-0000-0000-0000000000f1','c1a00000-0000-0000-0000-00000000000a','A operations'),
  ('c2b00000-0000-0000-0000-0000000000f1','c1b00000-0000-0000-0000-00000000000b','B operations');
@@ -84,7 +126,16 @@ reset role;
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
-select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T01 an active company''s superadmin reads its sites');
+do $$ begin
+  raise notice 'BASELINE sites=% findings=% v_findings=% people=% org=% caps=%',
+    (select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from core.org_units where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a'));
+end $$;
+select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T01 an active company''s admin reads its sites');
 select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T02 and reads its findings');
 select extensions.is((select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T03 and reads them through the view the API serves');
 select extensions.is((select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T04 and reads its people');
@@ -104,17 +155,43 @@ select extensions.is((select count(*) from audit.events where tenant_id='c1a0000
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
-select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T08 a suspended company''s superadmin reads no sites');
+do $$ begin
+  raise notice 'SUSPENDED sites=% findings=% v_findings=% people=% org=% caps=%',
+    (select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from core.org_units where tenant_id='c1a00000-0000-0000-0000-00000000000a'),
+    (select count(*) from core.tenants where id='c1a00000-0000-0000-0000-00000000000a');
+end $$;
+select extensions.is((select count(*) from core.sites where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T08 a suspended company''s admin reads no sites');
 select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T09 and no findings');
 select extensions.is((select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T10 and the API view returns nothing either');
 select extensions.is((select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T11 and no people');
 select extensions.is((select count(*) from core.org_units where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T12 and no org units');
-select extensions.throws_ok($$insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','smuggled finding','a0000000-0000-0000-0000-000000000002')$$,'42501','T13 a suspended company''s superadmin cannot insert a finding');
+select extensions.throws_ok($$insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','smuggled finding','a0000000-0000-0000-0000-000000000002')$$,'42501','T13 a suspended company''s admin cannot insert a finding');
 with u as (
   update core.sites set name='renamed by a suspended company' where tenant_id='c1a00000-0000-0000-0000-00000000000a' returning 1
 ) select extensions.is((select count(*) from u),0::bigint,'T14 and cannot update a site');
 select extensions.throws_ok($$insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','finding','c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/post-suspension.png','post.png','image/png',10,'a0000000-0000-0000-0000-000000000002')$$,'42501','T15 and cannot register a new evidence file');
 select extensions.throws_ok($$insert into storage.objects(bucket_id,name,owner) values ('sentriq-hse-evidence','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','a0000000-0000-0000-0000-000000000002')$$,'42501','T16 and cannot write bytes for an evidence row that was pending before the suspension');
+do $$ declare v text; begin
+  begin
+    insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','diag finding','a0000000-0000-0000-0000-000000000002');
+    v := 'ALLOWED'; raise exception 'undo' using errcode='P0001';
+  exception when sqlstate 'P0001' then null;
+    when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'DIAG insert finding -> %', v;
+  begin
+    insert into storage.objects(bucket_id,name,owner) values ('sentriq-hse-evidence','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','a0000000-0000-0000-0000-000000000002');
+    v := 'ALLOWED'; raise exception 'undo' using errcode='P0001';
+  exception when sqlstate 'P0001' then null;
+    when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'DIAG storage insert -> %', v;
+  begin perform 1 from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a'); v:='answered';
+  exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'DIAG my_capabilities -> %', v;
+end $$;
 select extensions.throws_ok($$select * from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a')$$,'42501','T17 api.my_capabilities refuses instead of answering an empty envelope');
 select extensions.is((select status from core.tenants where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T18 but the member can still read the company''s own row, name and status, for the refusal screen');
 
@@ -123,6 +200,7 @@ reset role;
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000003',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
+do $$ begin raise notice 'CONTROL-B findings=%', (select count(*) from hse.findings where tenant_id='c1b00000-0000-0000-0000-00000000000b'); end $$;
 select extensions.is((select count(*) from hse.findings where tenant_id='c1b00000-0000-0000-0000-00000000000b'),1::bigint,'T19 a member of another active company still reads their own findings');
 
 -- The control plane still manages the suspended company.
@@ -130,6 +208,13 @@ reset role;
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
+do $$ declare v text; begin
+  begin v := (select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'); exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'OPERATOR v_platform_companies -> %', coalesce(v,'(no row)');
+  begin perform api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a'); v:='entered';
+  exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'OPERATOR enter_company -> %', v;
+end $$;
 select extensions.is((select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T20 the platform console still lists the suspended company with its status');
 select extensions.throws_ok($$select api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a')$$,'22023','T21 and the platform owner cannot enter it while it is suspended');
 select extensions.is(api.platform_company_status('c1a00000-0000-0000-0000-00000000000a','active','probe: re-enabled after the data-denial test')->>'status','active','T22 the platform owner re-enables it');
@@ -140,6 +225,7 @@ select extensions.is((select count(*) from audit.events where tenant_id='c1a0000
 select set_config('request.jwt.claim.sub','a0000000-0000-0000-0000-000000000002',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
+do $$ begin raise notice 'RE-ENABLED findings=%', (select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'); end $$;
 select extensions.is((select count(*) from hse.findings where tenant_id='c1a00000-0000-0000-0000-00000000000a'),1::bigint,'T24 re-enabling restores the member''s reads');
 with u as (
   update core.sites set name='A site' where tenant_id='c1a00000-0000-0000-0000-00000000000a' returning 1
