@@ -16,7 +16,6 @@ declare
     'api.accept_my_invitation(text)',
     'api.my_capabilities(uuid, uuid, uuid, text, uuid)',
     'api.my_platform_capabilities()',
-    'private.is_entitlement_operator()',
     'private.is_active_member_of(uuid)',
     'api.action_comment(uuid, uuid, text)',
     'api.action_create(uuid, uuid, uuid, text, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone)',
