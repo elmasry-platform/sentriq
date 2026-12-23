@@ -67,8 +67,8 @@ insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,gr
 -- A published role carrying the phase-1 keys. This is what makes the baseline reads real: the member holds
 -- view_all, scope_assign and create_edit through a role, the way a real company admin does.
 insert into iam.roles(tenant_id,role_key,label,role_family,created_by) values
- ('c1a00000-0000-0000-0000-00000000000a','sc_admin','Suspended probe admin','employee','a0000000-0000-0000-0000-000000000001'),
- ('c1b00000-0000-0000-0000-00000000000b','sc_admin','Suspended probe admin','employee','a0000000-0000-0000-0000-000000000001');
+ ('c1a00000-0000-0000-0000-00000000000a','sc_admin','Suspended probe admin','admin','a0000000-0000-0000-0000-000000000001'),
+ ('c1b00000-0000-0000-0000-00000000000b','sc_admin','Suspended probe admin','admin','a0000000-0000-0000-0000-000000000001');
 insert into iam.role_permissions(role_id,permission_key,scope_kind,can_read,can_write)
  select r.id,p.k,'tenant',true,p.w from iam.roles r
  join (values ('view_all',false),('create_edit',true),('hse.findings.manage',true)) p(k,w) on true
