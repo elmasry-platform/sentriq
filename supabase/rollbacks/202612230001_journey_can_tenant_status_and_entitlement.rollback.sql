@@ -8,7 +8,7 @@
 begin;
 
 create or replace function private.journey_can(p_tenant uuid, p_key text, p_site uuid default null)
-returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+returns boolean language plpgsql stable security definer set search_path = '' as $$
 declare v_membership uuid; v_role text;
 begin
   if private.is_platform_operator() then return true; end if;
