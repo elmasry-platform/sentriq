@@ -41,11 +41,14 @@
 --
 -- An unknown permission key fails closed: a typo must not become a permission.
 --
+-- The function keeps `set search_path = ''` (202612150043 set it, and a create-or-replace that names a path would
+-- silently undo it); every reference below is schema-qualified for that reason.
+--
 -- Rollback: supabase/rollbacks/202612230001_journey_can_tenant_status_and_entitlement.rollback.sql
 begin;
 
 create or replace function private.journey_can(p_tenant uuid, p_key text, p_site uuid default null)
-returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
+returns boolean language plpgsql stable security definer set search_path = '' as $$
 declare
   v_membership uuid;
   v_role text;
