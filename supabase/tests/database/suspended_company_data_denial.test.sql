@@ -33,7 +33,7 @@
 -- No real company is touched: both tenants, both members and the operator are fixtures in this
 -- transaction, and nothing here is committed.
 begin;
-select extensions.plan(25);
+select extensions.plan(27);
 grant usage on schema extensions to anon, authenticated, service_role;
 grant execute on all functions in schema extensions to anon, authenticated, service_role;
 -- Match real Supabase: the API roles hold table privileges on storage.objects, so the denial in T16 is
@@ -154,12 +154,25 @@ select extensions.is((select count(*) from hse.findings where tenant_id='c1a0000
 select extensions.is((select count(*) from api.v_findings where "workspaceId"='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T10 and the API view returns nothing either');
 select extensions.is((select count(*) from hse.people where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T11 and no people');
 select extensions.is((select count(*) from core.org_units where tenant_id='c1a00000-0000-0000-0000-00000000000a'),0::bigint,'T12 and no org units');
-select extensions.throws_ok($$insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','smuggled finding','a0000000-0000-0000-0000-000000000002')$$,'42501','T13 a suspended company''s admin cannot insert a finding');
+select extensions.throws_ok($$insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','smuggled finding','a0000000-0000-0000-0000-000000000002')$$,'42501',NULL,'T13 a suspended company''s admin cannot insert a finding');
 with u as (
   update core.sites set name='renamed by a suspended company' where tenant_id='c1a00000-0000-0000-0000-00000000000a' returning 1
 ) select extensions.is((select count(*) from u),0::bigint,'T14 and cannot update a site');
-select extensions.throws_ok($$insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','finding','c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/post-suspension.png','post.png','image/png',10,'a0000000-0000-0000-0000-000000000002')$$,'42501','T15 and cannot register a new evidence file');
-select extensions.throws_ok($$insert into storage.objects(bucket_id,name,owner) values ('sentriq-hse-evidence','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','a0000000-0000-0000-0000-000000000002')$$,'42501','T16 and cannot write bytes for an evidence row that was pending before the suspension');
+select extensions.throws_ok($$insert into hse.evidence_files(tenant_id,site_id,linked_record_type,linked_record_id,storage_key,file_name,mime_type,size_bytes,uploaded_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','finding','c8a00000-0000-0000-0000-0000000000a1','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/post-suspension.png','post.png','image/png',10,'a0000000-0000-0000-0000-000000000002')$$,'42501',NULL,'T15 and cannot register a new evidence file');
+select extensions.throws_ok($$insert into storage.objects(bucket_id,name,owner) values ('sentriq-hse-evidence','c1a00000-0000-0000-0000-00000000000a/c2a00000-0000-0000-0000-0000000000a1/pre-suspension.png','a0000000-0000-0000-0000-000000000002')$$,'42501',NULL,'T16 and cannot write bytes for an evidence row that was pending before the suspension');
+-- The structure RPCs are the second path into the same tables, and they are SECURITY DEFINER: they write as their
+-- owner, so the RLS policies above never run for them. Their only gate is private.journey_can, which does not check
+-- the company's status. These two assertions measure whether that is a real hole or only a code-reading worry.
+do $$ declare v text; begin
+  begin perform api.site_create('c1a00000-0000-0000-0000-00000000000a','RPC site',null,'RPCS','RPC city',null,null,'active'); v:='CREATED';
+  exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'DIAG api.site_create -> %', v;
+  begin perform api.org_unit_create('c1a00000-0000-0000-0000-00000000000a','RPC unit',null,'RPC unit',null,null,null); v:='CREATED';
+  exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
+  raise notice 'DIAG api.org_unit_create -> %', v;
+end $$;
+select extensions.throws_ok($$select api.site_create('c1a00000-0000-0000-0000-00000000000a','RPC site 2',null,'RPCS2','RPC city',null,null,'active')$$,'42501',NULL,'T16a a suspended company''s admin cannot create a site through the RPC either');
+select extensions.throws_ok($$select api.org_unit_create('c1a00000-0000-0000-0000-00000000000a','RPC unit 2',null,'RPC unit 2',null,null,null)$$,'42501',NULL,'T16b nor an org unit');
 do $$ declare v text; begin
   begin
     insert into hse.findings(tenant_id,site_id,inspection_id,title,created_by) values ('c1a00000-0000-0000-0000-00000000000a','c2a00000-0000-0000-0000-0000000000a1','c7a00000-0000-0000-0000-0000000000a1','diag finding','a0000000-0000-0000-0000-000000000002');
@@ -177,7 +190,7 @@ do $$ declare v text; begin
   exception when others then v := SQLSTATE || ' ' || SQLERRM; end;
   raise notice 'DIAG my_capabilities -> %', v;
 end $$;
-select extensions.throws_ok($$select * from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a')$$,'42501','T17 api.my_capabilities refuses instead of answering an empty envelope');
+select extensions.throws_ok($$select * from api.my_capabilities('c1a00000-0000-0000-0000-00000000000a')$$,'42501',NULL,'T17 api.my_capabilities refuses instead of answering an empty envelope');
 select extensions.is((select status from core.tenants where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T18 but the member can still read the company''s own row, name and status, for the refusal screen');
 
 -- Scoped, not global: a member of another, active company is untouched by this suspension.
@@ -201,7 +214,7 @@ do $$ declare v text; begin
   raise notice 'OPERATOR enter_company -> %', v;
 end $$;
 select extensions.is((select status from api.v_platform_companies where id='c1a00000-0000-0000-0000-00000000000a'),'suspended','T20 the platform console still lists the suspended company with its status');
-select extensions.throws_ok($$select api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a')$$,'22023','T21 and the platform owner cannot enter it while it is suspended');
+select extensions.throws_ok($$select api.platform_enter_company('c1a00000-0000-0000-0000-00000000000a')$$,'22023',NULL,'T21 and the platform owner cannot enter it while it is suspended');
 select extensions.is(api.platform_company_status('c1a00000-0000-0000-0000-00000000000a','active','probe: re-enabled after the data-denial test')->>'status','active','T22 the platform owner re-enables it');
 reset role;
 select extensions.is((select count(*) from audit.events where tenant_id='c1a00000-0000-0000-0000-00000000000a' and action_key='platform.company.status.active'),1::bigint,'T23 the re-enable is audited too');
