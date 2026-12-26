@@ -16,7 +16,10 @@
   - `B1`: PR `#42` (`202612200026`), PR `#98` (`202612200034`), PR `#99` (`202612200027`), PR `#100` (HTTP AAL2 probe) — MFA/AAL2 rollout; NEVER enable `require_aal2` before operator enrollment.
   - `C1`: PR `#43` (`202612200031`–`0033`, draft) — Evidence Worker DB login & `type_rejected` state separation.
   - Draft inventory PR `#44` (`security/secdef-inventory-ci`) — optional post-V1 CI audit check.
-- **V1 Scope Freeze**: Priority 1 (Structure/People/Engagements), 2 (Forms & Inspections), and 3 (Findings & Corrective Actions) are implemented. Phase 4 (`hazards_risk`) and Phase 5 (`incident_mgmt`) are intentionally `enabled = false` in `core.modules` (`202612150007`).
+- **Formal Owner V1 Scope Freeze Decision (Approved 2026-12-26)**:
+  - V1 scope is formally approved and frozen at Priorities 1–3 (Company/People/Sites/Org Units/Engagements/Platform Console; Library/Forms/Inspections/Reviews/Schedules/Evidence; Findings/Corrective Actions/Dashboards/Reports).
+  - **Hazards & Risk** (`hazards_risk`, Priority 4) and **Incident Management** (`incident_mgmt`, Priority 5) are **officially deferred to Post-V1** (`enabled = false` in `core.modules`, `state = 'planned'` in `core.tenant_entitlements`, `202612150007`) and must not be reopened during V1 closeout.
+  - Existing **17-PR release plan** (7 DB + 6 Backend + 4 Production UI) and 3-stage migration/deployment sequence are confirmed; protected `main` merges, `recovera` migrations, and deployments remain held pending explicit Owner release authorization.
 - **Shared Cross-Repo Memory**: `../.serena/memories/core.md`.
 
 ## Focused Memories

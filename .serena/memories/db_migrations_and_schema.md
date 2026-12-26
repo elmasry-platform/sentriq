@@ -10,5 +10,5 @@
   - `202612200026`–`0027` / `0034`: B1 AAL2/MFA (`#42`, `#99`, `#98`, `#100`).
   - `202612200031`–`0033`: C1 Evidence Worker login & `type_rejected` (`#43`).
   - `202612200035`: A1 Platform Sub-owner default-deny (`#41`).
-- **Disabled Post-V1 Modules**: `202612150007_core_module_entitlements.sql` seeds `hazards_risk` and `incident_mgmt` in `core.modules` with `enabled = false` and `state = 'planned'` in `core.tenant_entitlements`.
+- **Disabled Post-V1 Modules (Owner V1 Scope Freeze Decision, Approved 2026-12-26)**: `202612150007_core_module_entitlements.sql` seeds `hazards_risk` (Hazards & Risk, Priority 4) and `incident_mgmt` (Incident Management, Priority 5) in `core.modules` with `enabled = false` and `state = 'planned'` in `core.tenant_entitlements`. Both are officially deferred to Post-V1 and must not be reopened during V1 closeout.
 - **Function Hardening**: Every `SECURITY DEFINER` function uses `SET search_path = ''`, schema-qualified names, explicit `REVOKE ALL` from `public, anon` (and `service_role` unless machine-only), and registration in `scripts/security_catalog_checks.ps1`.
