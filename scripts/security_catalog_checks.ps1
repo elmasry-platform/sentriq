@@ -39,6 +39,7 @@ declare
     'api.company_member_permission_decisions(uuid)',
     'api.confirm_evidence(uuid, uuid)',
     'api.create_company_invitation(uuid, text, text, interval, text, jsonb, text)',
+    'api.create_invitation(uuid, text, text, interval)',
     'api.create_company_superadmin_invitation(uuid, text, interval, jsonb, text)',
     'api.create_delegation(uuid, uuid, text, uuid, uuid, text[], timestamp with time zone, timestamp with time zone, text)',
     'api.create_subscription(uuid, uuid, timestamp with time zone, timestamp with time zone, character, jsonb)',
@@ -126,6 +127,7 @@ declare
     'api.schedule_upgrade(uuid, integer)',
     'api.company_access_rule_set(uuid, uuid, text, text, uuid, text, text, date)',
     'api.set_company_access_rule(uuid, text, text)',
+    'api.set_membership_status(uuid, uuid, text, text)',
 
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text)',
     'api.set_default_permission_profile(uuid, text, text, jsonb, text, uuid[], text, uuid)',
@@ -172,11 +174,11 @@ declare
     'private.worker_may_move_object(text)'];
   v_expected_service text[] := array[
     'api.accept_invitation(text, uuid)',
-    'api.create_invitation(uuid, text, text, uuid, interval)',
+    'api.create_invitation_for_actor(uuid, text, text, uuid, interval)',
     'api.create_invoice_draft(uuid, text, character, timestamp with time zone, timestamp with time zone)',
     'api.invoice_usage_event(uuid, uuid, text)',
     'api.record_feature_usage(uuid, uuid, text, text, numeric, text, jsonb)',
-    'api.set_membership_status(uuid, uuid, text, uuid, text)',
+    'api.set_membership_status_for_actor(uuid, uuid, text, uuid, text)',
     'private.people_scope_allowed(uuid, uuid, uuid, uuid)',
     'private.phase1_membership(uuid)',
     'private.phase1_permission_allowed(uuid, text, uuid, uuid, boolean, text, uuid)',

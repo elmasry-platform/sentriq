@@ -37,14 +37,14 @@ select extensions.throws_ok($$select api.record_feature_usage('5e100000-0000-000
 
 -- invitations: no claim / wrong claim rejected, service_role reaches the function's own checks
 select set_config('request.jwt.claim.role','',true);
-select extensions.throws_ok($$select * from api.create_invitation('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000001')$$,'42501','trusted_invitation_required','create_invitation: NULL role is rejected');
+select extensions.throws_ok($$select * from api.create_invitation_for_actor('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000001')$$,'42501','trusted_invitation_required','create_invitation: NULL role is rejected');
 select extensions.throws_ok($$select api.accept_invitation(repeat('a',64),'5e000000-0000-0000-0000-000000000002')$$,'42501','trusted_invitation_required','accept_invitation: NULL role is rejected');
 select set_config('request.jwt.claim.role','authenticated',true);
-select extensions.throws_ok($$select * from api.create_invitation('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000001')$$,'42501','trusted_invitation_required','create_invitation: authenticated role is rejected');
+select extensions.throws_ok($$select * from api.create_invitation_for_actor('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000001')$$,'42501','trusted_invitation_required','create_invitation: authenticated role is rejected');
 select extensions.throws_ok($$select api.accept_invitation(repeat('a',64),'5e000000-0000-0000-0000-000000000002')$$,'42501','trusted_invitation_required','accept_invitation: authenticated role is rejected');
 select set_config('request.jwt.claim.role','service_role',true);
 select extensions.throws_ok($$select api.accept_invitation(repeat('a',64),'5e000000-0000-0000-0000-000000000002')$$,'22023','invitation_invalid_or_expired','accept_invitation: service_role reaches the core (unknown token)');
-select extensions.throws_ok($$select * from api.create_invitation('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000002')$$,'42501','invitation_not_allowed','create_invitation: service_role with a non-superadmin actor id is still rejected');
+select extensions.throws_ok($$select * from api.create_invitation_for_actor('5e100000-0000-0000-0000-000000000001','nsr-new@example.test','employee','5e000000-0000-0000-0000-000000000002')$$,'42501','invitation_not_allowed','create_invitation: service_role with a non-superadmin actor id is still rejected');
 
 -- revoke_permission_action with auth.uid() NULL
 select set_config('request.jwt.claim.role','authenticated',true);
