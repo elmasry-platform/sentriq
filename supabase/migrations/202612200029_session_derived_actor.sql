@@ -265,7 +265,75 @@ revoke all on function api.accept_invitation(text,uuid) from public, anon, authe
 grant execute on function api.accept_invitation(text,uuid) to service_role;
 comment on function api.accept_invitation(text,uuid) is 'Machine caller only: the accepted auth user is a parameter. Human callers use api.accept_my_invitation(text), which takes the actor from auth.uid().';
 
--- 4. route_authorize answers only for the caller or for a membership the caller may manage.
+-- 4. effective_permission and route_authorize answer only for the caller, a membership the caller may manage,
+--    or a platform operator (who holds no membership row, so p_membership / p_person may be null).
+create or replace function api.effective_permission(
+  p_person uuid,
+  p_tenant uuid,
+  p_capability text,
+  p_scope_type text default 'company',
+  p_scope_id uuid default null
+) returns table(allowed boolean, reason_key text)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_deny boolean := false;
+  v_task_deny boolean := false;
+  v_allow boolean := false;
+  v_expired boolean := false;
+  v_inherited boolean := false;
+  v_membership uuid;
+begin
+  if not (private.can_access_tenant(p_tenant) or private.is_platform_operator()) then
+    raise exception 'capability_denied' using errcode = '42501';
+  end if;
+  if p_person is not null
+     and not (private.is_platform_operator()
+              or private.can_manage_tenant(p_tenant)
+              or p_person is not distinct from private.current_membership_id(p_tenant)) then
+    raise exception 'capability_denied' using errcode = '42501';
+  end if;
+
+  select r.id into v_membership
+    from iam.memberships r
+   where r.tenant_id = p_tenant and r.id = p_person;
+
+  if v_membership is null then
+    return query select false, 'inherited_deny'::text;
+    return;
+  end if;
+
+  select
+    bool_or(coalesce(r.expires_at, 'infinity'::date) < current_date) filter (where true),
+    bool_or(r.rule = 'denied' and r.scope_type = 'task'),
+    bool_or(r.rule = 'denied' and r.scope_type <> 'task'),
+    bool_or(r.rule = 'allowed')
+  into v_expired, v_task_deny, v_deny, v_allow
+    from iam.company_access_rules r
+   where r.tenant_id = p_tenant
+     and r.person_id = p_person
+     and r.capability_key = p_capability
+     and (r.scope_type = 'company'
+          or (r.scope_type = p_scope_type and r.scope_id = p_scope_id)
+          or (r.scope_type = 'task' and p_scope_type = 'task' and r.scope_id = p_scope_id));
+
+  select private.has_hse_permission(p_tenant, p_person, p_capability, p_scope_id, true, null, null)
+    into v_inherited;
+
+  if coalesce(v_expired, false) then
+    return query select false, 'expired'::text;
+  elsif coalesce(v_task_deny, false) then
+    return query select false, 'task_deny_overrides_broader_allow'::text;
+  elsif coalesce(v_deny, false) then
+    return query select false, 'explicit_deny'::text;
+  elsif coalesce(v_allow, false) then
+    return query select true, 'explicit_allow'::text;
+  elsif coalesce(v_inherited, false) then
+    return query select true, 'inherited_allow'::text;
+  else
+    return query select false, 'inherited_deny'::text;
+  end if;
+end $$;
+
 CREATE OR REPLACE FUNCTION api.route_authorize(p_tenant uuid, p_membership uuid, p_capability text, p_action text DEFAULT 'read'::text)
  RETURNS TABLE(allowed boolean, reason_key text)
  LANGUAGE plpgsql
@@ -279,12 +347,12 @@ declare
   v_role_allowed boolean;
 begin
   -- The question is about a membership. A caller may ask about its own; asking about another needs the authority
-  -- to manage this tenant (or a platform operator). Before this, any member of the tenant could ask about any
-  -- membership in it, which is a permission oracle over other people's access.
-  if p_membership is null
-     or not (p_membership = private.current_membership_id(p_tenant)
-             or private.can_manage_tenant(p_tenant)
-             or private.is_platform_operator()) then
+  -- to manage this tenant (or a platform operator). Platform operators hold no membership row, so p_membership may be
+  -- null for them; api.authorize below still requires an active entry session and module entitlement.
+  if not (private.is_platform_operator()
+          or (p_membership is not null
+              and (p_membership = private.current_membership_id(p_tenant)
+                   or private.can_manage_tenant(p_tenant)))) then
     raise exception 'capability_denied' using errcode='42501';
   end if;
   select e.allowed, e.reason_key into v_ep_allowed, v_ep_reason
