@@ -1,14 +1,14 @@
-# Database Migrations & Schema Conventions (`sentriq`)
+# Database Migrations & Schema Conventions (`sentriq`, 2026-12-26)
 
-- **Baseline on `main` (`2ee2f8d`)**: `116` migrations (`supabase/migrations/`), ending at `202612040004_hse_draft_confidentiality_children.sql`, with reversible `.rollback.sql` scripts (`59` rollback files) and `78` pgTAP suites (`supabase/tests/database/`, rising to `79` / `4057`+ assertions on PR #45 with `120` migrations).
-- **Strict Prefix Ordering (`scripts/check_latest_migration.sh`, `scripts/check_database_contract.ps1`)**:
-  - Migration prefixes must be unique and sort monotonically by both version and filename string (`12` vs `14` digits matters).
-  - Unblocked open PR slot allocations ahead of Owner-locked `20261206*` PRs (`#41`–`#43`):
-    - PR #38 (`security/p2-01-evidence-storage-confirmed-only`): `202612050001` (`F-DB-08`)
-    - PR #40 (`security/p1-private-internal-table-rls`): `202612050002` (`F-DB-02`)
-    - PR #39 (`security/null-safe-service-role-checks`): `202612050003` (`F-DB-01`)
-    - PR #45 (`feat/findings-derivation-and-action-api`): `202612050004`–`202612050007` (findings derivation + action RPCs + actor display name + single-pass dashboard/reports)
-- **API & Private Function Discipline**:
-  - Client-callable functions live in `api` with explicit `GRANT EXECUTE TO authenticated` registered in `scripts/security_catalog_checks.ps1`.
-  - Internal helpers live in `private` with `SECURITY DEFINER`, `SET search_path = ''`, and `REVOKE ALL ... FROM public, anon, authenticated, service_role` (note triggers/helpers used only by triggers/RPCs stay non-executable by clients).
-- **Zero-Stage Auto-Approval**: `private.guard_inspection_update()` routes `reviewStages = 0` submissions (without critical findings) directly to `approved`; `inspection_derive_findings` (`202612050004`) fires when `old.status in ('draft', 'returned') and new.status in ('submitted', 'approved')`.
+- **Baseline on `main` (`5a6ac2c1`)**: `206` migrations ending at `202612200025_hse_site_scope.sql` (all applied on `recovera` TEST in run `50928536528`).
+- **Combined V1 Candidate (`main` + `#101`, `#108`, `#110`, `#111`, `#113`)**: `213` migrations ending at `202612230003_sec06_operator_entry_gate.sql` (`4513` synchronized assertions across `107` pgTAP files; `check_latest_migration.sh` & `check_database_contract.ps1` green).
+- **Mandatory Pipeline Rules (`docs/MIGRATION_PIPELINE_RULES.md`)**:
+  1. Deploy detects **added** files (`git diff --diff-filter=A`); never patch an unapplied migration in place — renumber above remote ledger head and delete the old file in the same push.
+  2. Migrations sorting **below** the remote ledger head are rejected by `scripts/migration_plan.sh`. Always merge lower numbers first: `0028`/`0029` (`#101`) -> `0036` (`#108`) -> `0038` (`#110`) -> `230001` (`#111`) -> `230002`/`230003` (`#113`).
+  3. Merge DB migrations and confirm `deploy-migrations` finished on `recovera` **before** merging Backend/UI code calling new columns/signatures (e.g., 5-arg `api.route_authorize`).
+- **Owner-Locked Migration Slots (Hold Until Approved)**:
+  - `202612200026`–`0027` / `0034`: B1 AAL2/MFA (`#42`, `#99`, `#98`, `#100`).
+  - `202612200031`–`0033`: C1 Evidence Worker login & `type_rejected` (`#43`).
+  - `202612200035`: A1 Platform Sub-owner default-deny (`#41`).
+- **Disabled Post-V1 Modules**: `202612150007_core_module_entitlements.sql` seeds `hazards_risk` and `incident_mgmt` in `core.modules` with `enabled = false` and `state = 'planned'` in `core.tenant_entitlements`.
+- **Function Hardening**: Every `SECURITY DEFINER` function uses `SET search_path = ''`, schema-qualified names, explicit `REVOKE ALL` from `public, anon` (and `service_role` unless machine-only), and registration in `scripts/security_catalog_checks.ps1`.
