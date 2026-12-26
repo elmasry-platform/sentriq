@@ -1,0 +1,47 @@
+name: Evidence Storage HTTP matrix
+
+# Real Supabase Storage + GoTrue on a disposable local stack (P2-01). Never touches a hosted project; there are no secrets and no deploy step.
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/database/storage_evidence_policies.test.sql'
+      - 'scripts/storage_http_*'
+      - '.github/workflows/storage-http.yml'
+
+jobs:
+  storage-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Start disposable local Supabase
+        run: supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector
+      - name: BASELINE without 202612050001 (the matrix must see the old hole)
+        run: |
+          set -eo pipefail
+          mkdir -p /tmp/held && mv supabase/migrations/202612050001_* /tmp/held/
+          supabase db reset --local
+          eval "$(supabase status -o env)"
+          MODE=baseline API_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" DB_URL="$DB_URL" scripts/storage_http_matrix.sh | tee /tmp/matrix-baseline.md
+      - name: AFTER with 202612050001
+        run: |
+          set -eo pipefail
+          mv /tmp/held/202612050001_* supabase/migrations/
+          supabase db reset --local
+          eval "$(supabase status -o env)"
+          MODE=after API_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" DB_URL="$DB_URL" scripts/storage_http_matrix.sh | tee /tmp/matrix-after.md
+      - name: Publish the tables
+        if: always()
+        run: cat /tmp/matrix-baseline.md /tmp/matrix-after.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Policy inventory of storage.objects (live local catalog)
+        if: always()
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -c "select policyname, permissive, roles, cmd from pg_policies where schemaname='storage' and tablename='objects' order by policyname"
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup

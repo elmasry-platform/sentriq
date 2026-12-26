@@ -1,0 +1,25 @@
+-- rollback for 202612150013.
+begin;
+drop index if exists hse.corrective_actions_reviewer_idx;
+drop index if exists hse.corrective_actions_assignee_idx;
+drop index if exists hse.corrective_actions_tenant_status_idx;
+alter table hse.corrective_actions drop constraint if exists corrective_actions_separation_of_duties;
+alter table hse.corrective_actions drop constraint if exists corrective_actions_priority_check;
+drop index if exists hse.corrective_actions_code_key;
+alter table hse.corrective_actions drop column if exists source_inspection_code;
+alter table hse.corrective_actions drop column if exists source_finding_code;
+alter table hse.corrective_actions drop column if exists last_return_reason;
+alter table hse.corrective_actions drop column if exists closed_date;
+alter table hse.corrective_actions drop column if exists due_date;
+alter table hse.corrective_actions drop column if exists response_due_date;
+alter table hse.corrective_actions drop column if exists created_date;
+alter table hse.corrective_actions drop column if exists reviewer_name;
+alter table hse.corrective_actions drop column if exists reviewer_id;
+alter table hse.corrective_actions drop column if exists assignee_name;
+alter table hse.corrective_actions drop column if exists assignee_id;
+alter table hse.corrective_actions drop column if exists scope_description_ar;
+alter table hse.corrective_actions drop column if exists title_ar;
+alter table hse.corrective_actions drop column if exists facility_area_ar;
+alter table hse.corrective_actions drop column if exists facility_area;
+alter table hse.corrective_actions drop column if exists code;
+commit;

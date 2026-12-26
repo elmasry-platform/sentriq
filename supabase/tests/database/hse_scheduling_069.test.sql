@@ -73,7 +73,8 @@ create view api.v_occurrences with (security_invoker = true) as
          (not o.cancelled and o.due_at < now() and i.status in ('draft', 'returned')) as overdue
   from hse.inspection_occurrences o left join hse.inspections i on i.id = o.inspection_id;
 grant select on api.v_occurrences to authenticated;
-create or replace view api.v_inspections with (security_invoker = true) as
+drop view if exists api.v_inspections;
+create view api.v_inspections with (security_invoker = true) as
   select i.id, i.tenant_id as "workspaceId", i.site_id as "siteId", i.template_id as "templateId",
          v.version as "templateVersion", i.title, m.user_id as "inspectorId", i.inspector_membership_id as "inspectorMembershipId",
          i.status, i.current_stage as "currentStage", i.answers, i.revision,

@@ -1,0 +1,49 @@
+-- Two fixes the suite found once it ran.
+--
+-- 1. The preserved inspection guard called to_jsonb(new) and to_jsonb(old), which
+--    are trigger variables and do not exist inside a plain function, so every
+--    transition that fell through to it raised "column new does not exist". That
+--    broke the whole legacy approval chain and the action API that depends on a
+--    submitted inspection. The parameters are used instead.
+-- 2. findings.code carried a unique index, and the evidence fixture clones a
+--    finding the way it clones an inspection, so the same code appears twice. It
+--    becomes a plain index, as the inspection code index already is.
+begin;
+
+create or replace function private.guard_inspection_update_legacy(p_old hse.inspections, p_new hse.inspections) returns hse.inspections
+language plpgsql security definer set search_path='' as $$
+declare v_is_inspector boolean; v_is_reviewer boolean; v_is_manager boolean;
+begin
+ v_is_manager:=exists(select 1 from iam.memberships m where m.tenant_id=p_old.tenant_id
+   and m.user_id=auth.uid() and m.member_role='company_superadmin' and m.status='active')
+   and private.can_access_hse(p_old.tenant_id,'hse.inspections.create',p_old.site_id,true);
+ if v_is_manager then return p_new; end if;
+ v_is_inspector:=p_old.inspector_membership_id=private.current_membership_id(p_old.tenant_id)
+   and private.can_access_hse(p_old.tenant_id,'hse.inspections.create',p_old.site_id,true);
+ v_is_reviewer:=p_old.current_stage is not null
+   and (private.can_access_hse(p_old.tenant_id,'hse.inspections.review',p_old.site_id,true,'review',p_old.id)
+     or private.can_access_hse(p_old.tenant_id,'hse.inspections.review.'||p_old.current_stage,p_old.site_id,true,'review',p_old.id));
+ if v_is_inspector then
+  if (to_jsonb(p_new)-array['answers','title','status','revision','updated_at']) is distinct from (to_jsonb(p_old)-array['answers','title','status','revision','updated_at'])
+   or not ((p_old.status in ('draft','returned') and p_new.status='submitted') or p_new.status=p_old.status)
+   or (p_old.status not in ('draft','returned') and (p_new.answers is distinct from p_old.answers or p_new.title is distinct from p_old.title))
+   or (p_new.current_stage is distinct from p_old.current_stage and not(p_old.status in ('draft','returned') and p_new.status='submitted' and p_new.current_stage='reviewer_1'))
+   or p_new.revision<>p_old.revision+1 then raise exception 'inspection fields or transition are restricted' using errcode='42501'; end if;
+  if p_old.status in ('draft','returned') and p_new.status='submitted' then p_new.current_stage:='reviewer_1'; p_new.submitted_at:=now(); end if;
+ elsif v_is_reviewer then
+  if (to_jsonb(p_new)-array['status','current_stage','revision','updated_at']) is distinct from (to_jsonb(p_old)-array['status','current_stage','revision','updated_at']) then
+    raise exception 'reviewers can only change workflow state' using errcode='42501'; end if;
+  if p_new.revision<>p_old.revision+1 or not (
+   (p_old.status='submitted' and p_old.current_stage='reviewer_1' and p_new.status='in_review' and p_new.current_stage='reviewer_2')
+   or (p_old.status in ('submitted','in_review') and p_new.status='returned' and p_new.current_stage=p_old.current_stage)
+   or (p_old.status='in_review' and ((p_old.current_stage='reviewer_2' and p_new.status='in_review' and p_new.current_stage='final_reviewer')
+      or (p_old.current_stage='final_reviewer' and p_new.status='approved' and p_new.current_stage=p_old.current_stage)))) then
+   raise exception 'invalid inspection workflow transition' using errcode='23514'; end if;
+ else raise exception 'insufficient_privilege' using errcode='42501'; end if;
+ return p_new;
+end $$;
+
+drop index if exists hse.findings_code_key;
+create index if not exists findings_code_idx on hse.findings (code);
+
+commit;

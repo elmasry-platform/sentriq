@@ -55,7 +55,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
  values('00000000-0000-0000-0000-00000000ca01','authenticated','authenticated','canary-owner@example.invalid','',now(),'{}','{}',now(),now()) on conflict do nothing;
 insert into iam.platform_operators(user_id,operator_role,created_by) select '00000000-0000-0000-0000-00000000ca01','owner',null
  where not exists(select 1 from iam.platform_operators where operator_role='owner' and active);
-insert into core.tenants(id,name,created_by) values('00000000-0000-0000-0000-00000000ca02','Canary Co','00000000-0000-0000-0000-00000000ca01') on conflict do nothing;
+insert into core.tenants(id,name,code,created_by) values('00000000-0000-0000-0000-00000000ca02','Canary Co','CANARY','00000000-0000-0000-0000-00000000ca01') on conflict do nothing;
 SQL
   INV=$(psql_ <<SQL
 select token from private.insert_invitation('00000000-0000-0000-0000-00000000ca02','$EV',null,'employee',interval '1 hour','[]'::jsonb,null,'platform',(select user_id from iam.platform_operators where operator_role='owner' and active limit 1));

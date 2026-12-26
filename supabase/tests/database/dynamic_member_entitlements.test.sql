@@ -45,8 +45,8 @@ select extensions.ok(not pg_temp.az('a0000000-0000-0000-0000-000000000008','a100
 
 -- 2 Future capability
 reset role;
-insert into iam.permission_catalog(permission_key,module_key,label,supported_actions) values
- ('hse.future.capability','hse','Future capability',array['read','write']);
+insert into iam.permission_catalog(permission_key,module_key,label,label_ar,supported_actions) values
+ ('hse.future.capability','hse','Future capability','قدرة مستقبلية',array['read','write']);
 select extensions.ok(pg_temp.az('a0000000-0000-0000-0000-000000000002','a1000000-0000-0000-0000-00000000000a','hse.future.capability'),
  'T2 a new catalog permission in an entitled module reaches the Superadmin without any update');
 select extensions.ok(not pg_temp.az('a0000000-0000-0000-0000-000000000008','a1000000-0000-0000-0000-00000000000b','hse.future.capability'),
