@@ -18,6 +18,11 @@ insert into core.tenants(id,name,created_by,timezone) values
   ('f1000000-0000-0000-0000-00000000000b','TZ west','f0000000-0000-0000-0000-000000000001','Pacific/Niue');
 select set_config('request.jwt.claim.sub','f0000000-0000-0000-0000-000000000001',true);
 select set_config('request.jwt.claims','',true);
+-- Dashboard reads by a platform operator require an entered, HSE-entitled company.
+insert into core.entitlement_grants(tenant_id,module_key,starts_at,expires_at,granted_by,reason,billing_treatment)
+values ('f1000000-0000-0000-0000-00000000000b','hse',now()-interval '1 day',now()+interval '30 days',
+        'f0000000-0000-0000-0000-000000000001','Timezone fixture','complimentary');
+select api.platform_enter_company('f1000000-0000-0000-0000-00000000000b');
 -- The session sits in a zone 25 hours away from the tenant under test, so the two
 -- calendar dates can never coincide. A test that passes here cannot be passing
 -- because the session zone and the company zone happen to agree today.

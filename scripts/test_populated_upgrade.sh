@@ -26,7 +26,7 @@ if [ "$(psql "$DB_URL" -X -q -t -A -c "select count(*) from information_schema.c
   # Newest series first: a migration must be undone before the migrations it builds on. 202612200022 creates a view
   # over core.tenant_entitlements.expires_date, and the 202612150007 rollback drops that column, so the view has to go
   # before that rollback runs. Listing the series explicitly keeps the order visible; a new series has to be added here.
-  for f in $(ls supabase/rollbacks/20261220*.rollback.sql supabase/rollbacks/20261215*.rollback.sql | sort -r); do
+  for f in $(ls supabase/rollbacks/20261223*.rollback.sql supabase/rollbacks/20261220*.rollback.sql supabase/rollbacks/20261215*.rollback.sql | sort -r); do
     "${psql_db[@]}" -f "$f"
   done
 fi
@@ -35,7 +35,7 @@ echo "seeding the state the deployed database is in"
 "${psql_db[@]}" -f scripts/fixtures/populated_upgrade_seed.sql
 
 echo "applying the whole chain over the seeded rows"
-for f in $(ls supabase/migrations/20261215*.sql supabase/migrations/20261220*.sql | sort); do
+for f in $(ls supabase/migrations/20261215*.sql supabase/migrations/20261220*.sql supabase/migrations/20261223*.sql | sort); do
   "${psql_db[@]}" -f "$f"
 done
 

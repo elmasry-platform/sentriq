@@ -99,6 +99,7 @@ join (values
  ('fa_mgr','hse.findings.manage','tenant',true),
  ('fa_mgr','hse.findings.read','tenant',false),
  ('fa_mgr','hse.dashboard.read','tenant',false),
+ ('fa_mgr','hse.reports.read','tenant',false), -- SEC-06: the two reports require it
  ('fa_mgr','hse.inspections.read','tenant',false)
 ) p(rk,k,sc,w) on p.rk=r.role_key
 where r.tenant_id='f5100000-0000-0000-0000-00000000000a';
