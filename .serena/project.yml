@@ -1,0 +1,15 @@
+project_name: sentriq
+encoding: utf-8
+ignore_all_files_in_gitignore: true
+languages:
+  - sql
+read_only: false
+ignored_paths:
+  - "**/node_modules/**"
+initial_prompt: |
+  SENTRIQ PostgreSQL / Supabase Database Repository (`elmasry-platform/sentriq`).
+  Read `mem:core` first.
+  CRITICAL SAFETY: Pushing or merging to `main` triggers `.github/workflows/database.yml` (`deploy-migrations` -> `supabase db push` against `recovera` TEST `ekwimtbmfouiobjwpuev`).
+  NEVER push/merge to `main` or run `supabase db push` without explicit Owner approval.
+  Follow `docs/MIGRATION_PIPELINE_RULES.md`: add-only detection (`--diff-filter=A`), ascending version order above remote ledger head, and merge DB migrations BEFORE Backend/UI code.
+  Respect Owner locks A1 (#41), B1 (#42/#98/#99/#100), C1 (#43), and V1 freeze (Phase 4 hazards_risk / Phase 5 incident_mgmt disabled post-V1).

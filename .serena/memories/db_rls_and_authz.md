@@ -1,0 +1,23 @@
+# RLS, Tenant Isolation & Security Guards (`sentriq`, 2026-12-26)
+
+- **Forced RLS & Definer Surfaces**: All `core.*`, `iam.*`, `hse.*`, `audit.*`, and `private.*` internal tables force RLS. `202611250025` places restrictive `not private.is_platform_operator()` policies on tenant tables, so the Platform Console reads exclusively through operator-gated definer surfaces:
+  - `api.platform_list_companies`, `api.platform_operator_roster`, `api.platform_list_invitations`
+  - `api.v_platform_audit_events` (`202612200020`, `#103`)
+  - `api.v_platform_company_entitlements` & `api.v_platform_company_names` (`202612200022`, `#105`)
+  - `iam.platform_operators` has NO `SELECT` policy; `api.v_platform_operators` (`security_invoker`) always returns 0 rows.
+- **Platform Company Entry (`202612200023`, `#106` + SEC-06 `202612230003`, `#113`)**:
+  - `private.can_access_tenant` requires an active `iam.platform_owner_sessions` row for platform operators (rank alone is not a tenant key).
+  - Entered operators (Owner & Subowner) get read-only access to enabled non-`platform.*` keys for modules the company actually holds. Writes remain refused.
+  - SEC-06 `202612230003` closes the remaining gap in `api.assert_tenant_id`, `private.hse_company_wide`, `private.hse_dashboard_sites`, `private.hse_report_sites`, and `private.assert_hse_dashboard`.
+- **Site-Scoped HSE Access (`202612200025`, `#73` + SEC-06 `202612230002`, `#113`)**:
+  - `hse.reports.read` gates all HSE reports/exports (never People `export`); `hse.dashboard.read` gates HSE dashboard overviews.
+  - `api.route_authorize(uuid, uuid, text, text, uuid)` supports optional `p_site_id` and returns `site_scoped_allow` for unfiltered reads when caller holds >=1 authorized site.
+  - `api.my_capabilities` surfaces site-scoped `hse.reports.read` / `hse.dashboard.read` grants with `scope_type = 'site'` and comma-separated UUIDs.
+- **Suspended-Company Denial (`202612200021`, `#104` + `#111` `202612230001`)**:
+  - Members read their own tenant's status via `api.v_my_tenants` so the UI/API can display the suspended state.
+  - `#111` fixes `private.journey_can` to require `core.tenants.status = 'active'` and tenant module entitlement for non-structural (`core`/`iam`) modules.
+- **Session-Derived Actor & Anti-Oracle (`#101` `202612200028`–`0029`, updated `f232d91d`)**:
+  - Human `api.create_invitation` / `api.set_membership_status` derive actor strictly from `auth.uid()`; machine `*_for_actor` and `api.accept_invitation` are `service_role`-only.
+  - `private.audit_actor_default` attributes actorless writes to reserved `iam.system_actors` (`automation` UUID `5e57e000-0000-4000-8000-000000000001`).
+  - Both `api.effective_permission` and `api.route_authorize` block cross-member probing by regular members while permitting entered platform operators (`p_membership`/`p_person` may be `null` for operators).
+- **Draft Confidentiality & Action Ownership**: `private.draft_inspection_readable` hides drafts and children from non-inspectors; `private.guard_action_update` locks `update_assigned` to current assignee.
